@@ -96,6 +96,7 @@
     .date-nav .nav-btn { background: none; border: none; cursor: pointer; padding: 4px 8px; border-radius: 8px; color: #555; display: flex; align-items: center; }
     .date-nav .nav-btn .material-symbols-outlined { font-size: 22px; }
     .date-nav .nav-btn:active { background: #f0f0f0; }
+    .nav-btn:disabled { opacity: .25; cursor: default; pointer-events: none; }
     .date-nav .date-label { font-size: 15px; font-weight: 700; color: #1a1a1a; }
     .date-nav .today-btn, .week-nav .today-btn, .month-nav .today-btn { background: #e8f0fe; border: none; color: #1a73e8; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 20px; cursor: pointer; }
 
@@ -741,6 +742,26 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
 let me = null;
 let currentTab = 'calendar';
 let currentStTab = 'timetable';
+// 🇰🇷 [오늘은 한국 날짜 — 2026-11-29 Codex 4번] 학교 서버·data-sync·정리 SQL은 4주 창과 학년도(3/1)를 한국 날짜로 계산한다.
+// 휴대폰 시간대가 다르면(해외 출장 등) 기기 시계로 센 "오늘"이 하루 어긋나 창 끝 주를 못 넘기거나 창 밖 주로 넘어갔다.
+// 그래서 이 화면의 "지금"은 전부 이 함수로 얻는다 — 지역 필드(getFullYear·getDate·getHours…)가 한국 벽시계와 같은 Date.
+function koreaNow() {
+  try {
+    const p = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
+    return new Date(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  } catch (e) {
+    console.error('[koreaNow] 한국 시각 계산 실패 — 기기 시계로 대신', e);
+    return new Date();
+  }
+}
+// 'YYYY-MM-DD' 학교 날짜의 요일(0=일). new Date('YYYY-MM-DD')는 UTC 자정으로 읽혀 한국보다 늦은 시간대 기기에선
+// 전날 요일이 나왔다(뉴욕에서 월요일 별도 시간표 수업이 'sun'으로 걸러짐 — Codex 4번 2차). 지역 날짜로 만든다.
+function dowOfYmd(s) {
+  const [y, m, d] = String(s).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
 let loginMode = 'teacher'; // 'teacher' | 'student'
 let studentSchool = null;
 let schoolClassroomType = 'normal'; // 'normal' | 'subject_room'
@@ -753,15 +774,15 @@ const studentState = {
   classes: [],
 };
 const stState = {
-  academic: new Date(),
-  periods:  new Date(),
+  academic: koreaNow(),
+  periods:  koreaNow(),
 };
 const state = {
-  calendar: new Date(),
-  periods:  new Date(),
-  morning:  new Date(),
-  academic: new Date(),
-  timetableWeek: (new Date().getDay() === 0 || new Date().getDay() === 6) ? 1 : 0,
+  calendar: koreaNow(),
+  periods:  koreaNow(),
+  morning:  koreaNow(),
+  academic: koreaNow(),
+  timetableWeek: (koreaNow().getDay() === 0 || koreaNow().getDay() === 6) ? 1 : 0,
   morningGrade: localStorage.getItem('morningGrade') || '1학년',
 };
 const ttClass = {
@@ -791,10 +812,52 @@ const getMonday = (d, offset=0) => {
   r.setHours(0,0,0,0);
   return r;
 };
-const isToday = d => fmt(d) === fmt(new Date());
+const isToday = d => fmt(d) === fmt(koreaNow());
 // 달 이동은 반드시 1일로 옮긴 뒤 한다. 오늘(31일)에서 월만 바꾸면 "11월 31일"이 12월 1일로
 // 넘어가 한 달을 건너뛴다 — 매달 29~31일마다 학사일정 다음 달 버튼이 두 달씩 넘어가던 문제.
 const shiftMonth = (d, delta) => new Date(d.getFullYear(), d.getMonth() + delta, 1);
+
+// 📱 [모바일에 올라오는 기간 — 2026-11-18] 학교 서버는 지난주 월요일~다다음 주 일요일(4주)과
+// 이번 학년도(3/1~) 학사일정만 올린다. 그 밖으로 넘기면 빈 화면뿐이라 끝에서 넘기기 버튼을 막는다.
+// 🚨 같은 규칙이 lib/mobile-window.js · data-sync mobileWindow() · supabase/sql/2026-11-18-mobile-window-retention.sql에도 있다.
+const WEEK_MIN = -1, WEEK_MAX = 2;   // getMonday 오프셋: 지난주 ~ 다다음 주
+function mobileRange() {
+  const monday = getMonday(koreaNow(), 0);
+  const t = koreaNow();
+  const y = t.getMonth() >= 2 ? t.getFullYear() : t.getFullYear() - 1;
+  return { start: fmt(addDays(monday, -7)), end: fmt(addDays(monday, 20)), academicStart: new Date(y, 2, 1) };
+}
+// 하루 단위 탭(평일만 넘김)의 다음 날짜. 창 밖이면 null
+function dayStep(d, delta) {
+  const next = skipToWeekday(addDays(d, delta), delta);
+  const { start, end } = mobileRange();
+  const s = fmt(next);
+  return (s < start || s > end) ? null : next;
+}
+const weekStepOk = (w, delta) => w + delta >= WEEK_MIN && w + delta <= WEEK_MAX;
+const monthStepOk = (d, delta) => delta > 0 || shiftMonth(d, delta) >= mobileRange().academicStart;
+function setNavDisabled(onclick, off) {
+  const b = document.querySelector(`[onclick="${onclick}"]`);
+  if (b) b.disabled = off;
+}
+function updateNavLimits() {
+  for (const tab of ['calendar', 'periods', 'morning']) {
+    setNavDisabled(`moveDay('${tab}', -1)`, !dayStep(state[tab], -1));
+    setNavDisabled(`moveDay('${tab}', 1)`, !dayStep(state[tab], 1));
+  }
+  setNavDisabled('moveWeek(-1)', !weekStepOk(state.timetableWeek, -1));
+  setNavDisabled('moveWeek(1)', !weekStepOk(state.timetableWeek, 1));
+  setNavDisabled('moveMonth(-1)', !monthStepOk(state.academic, -1));
+  setNavDisabled('stMoveMonth(-1)', !monthStepOk(stState.academic, -1));
+  setNavDisabled('stMoveDay(-1)', !dayStep(stState.periods, -1));
+  setNavDisabled('stMoveDay(1)', !dayStep(stState.periods, 1));
+  setNavDisabled('moveStudentWeek(-1)', !weekStepOk(studentState.week, -1));
+  setNavDisabled('moveStudentWeek(1)', !weekStepOk(studentState.week, 1));
+  if (typeof fcWeekOffset !== 'undefined') {
+    setNavDisabled('fcChangeWeek(-1)', !weekStepOk(fcWeekOffset, -1));
+    setNavDisabled('fcChangeWeek(1)', !weekStepOk(fcWeekOffset, 1));
+  }
+}
 
 // ── 늦게 도착한 옛 응답 거르기 ──
 // 탭 화면들은 "여러 개 조회 → 다 오면 통째로 다시 그리기"라, 날짜를 빠르게 넘기면 먼저 보낸
@@ -1019,6 +1082,7 @@ function studentLogout() {
 }
 
 function moveStudentWeek(delta, reset = false) {
+  if (!reset && !weekStepOk(studentState.week, delta)) return;
   studentState.week = reset ? 0 : studentState.week + delta;
   loadStudentTimetable();
 }
@@ -1035,19 +1099,22 @@ function switchStTab(tab, btn) {
 }
 
 function stMoveMonth(delta) {
+  if (!monthStepOk(stState.academic, delta)) return;
   stState.academic = shiftMonth(stState.academic, delta);
   loadStAcademic();
 }
 
 function stMoveDay(delta) {
-  stState.periods = skipToWeekday(addDays(stState.periods, delta), delta || 1);
+  const next = dayStep(stState.periods, delta || 1);
+  if (!next) return;
+  stState.periods = next;
   loadStPeriods();
 }
 
 function stGoToday(type) {
-  if (type === 'academic') { stState.academic = new Date(); loadStAcademic(); return; }
+  if (type === 'academic') { stState.academic = koreaNow(); loadStAcademic(); return; }
   if (type === 'periods') {
-    const t = new Date();
+    const t = koreaNow();
     const day = t.getDay();
     stState.periods = skipToWeekday(t, day === 6 ? -1 : 1);
     loadStPeriods();
@@ -1055,6 +1122,7 @@ function stGoToday(type) {
 }
 
 async function loadStAcademic() {
+  updateNavLimits();
   const d = stState.academic;
   const year = d.getFullYear(), month = d.getMonth();
   document.getElementById('st-academic-month-label').textContent = `${year}년 ${month+1}월`;
@@ -1087,7 +1155,7 @@ async function loadStAcademic() {
   </tr></thead><tbody>`;
 
   let cur = new Date(gridStart);
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
   let inMonth = false;
   let weekCount = 0;
 
@@ -1128,6 +1196,7 @@ async function loadStAcademic() {
 }
 
 async function loadStPeriods() {
+  updateNavLimits();
   const d = stState.periods;
   document.getElementById('st-periods-date-label').textContent = dateLabel(d);
   const el = document.getElementById('st-periods-content');
@@ -1169,9 +1238,9 @@ async function loadStPeriods() {
     [...allRows, ...gradeRows].forEach(s => {
       const key = s.display_order;
       if (!checkByOrder[key]) checkByOrder[key] = new Set();
-      checkByOrder[key].add(`${s.start_time}~${s.end_time}`);
+      checkByOrder[key].add(mobilePeriodSig(s));
     });
-    if (Object.values(checkByOrder).some(set => set.size > 1)) {
+    if (Object.values(checkByOrder).some(set => set.size > 1) || mobileGradeOrdersDiffer(gradeRows)) {
       const grades = [...new Set(gradeRows.map(s => s.target_grade))].sort();
       const uid = `stpg_${fmt(d).replace(/-/g, '')}`;
 
@@ -1262,6 +1331,7 @@ async function loadStPeriods() {
 }
 
 async function loadStudentTimetable() {
+  updateNavLimits();
   const el = document.getElementById('student-timetable-content');
   // 순번은 조기 반환보다 먼저 올린다 — 반 선택을 지우는 순간 진행 중이던 조회가 뒤늦게 표를 그리지 않게.
   const seq = beginLoad('stTimetable');
@@ -1271,10 +1341,10 @@ async function loadStudentTimetable() {
     return;
   }
 
-  const monday = getMonday(new Date(), studentState.week);
+  const monday = getMonday(koreaNow(), studentState.week);
   const days   = [0,1,2,3,4].map(i => addDays(monday, i));
   const dates  = days.map(fmt);
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
 
   document.getElementById('student-week-label').textContent =
     `${p2(days[0].getMonth()+1)}.${p2(days[0].getDate())} ~ ${p2(days[4].getMonth()+1)}.${p2(days[4].getDate())}`;
@@ -1448,7 +1518,12 @@ function buildStudentCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, show
 
   // 전체 학년 행사 (전일제 아님) → 임장X: 녹색, 임장O: 보라색
   const periodScheds = dayScheds.filter(s => parseInt(s.display_order) === rowOrder && parseInt(s.period_num) !== 0);
-  if (periodScheds.length > 0 && periodScheds.every(s => s.event_title && s.event_title.trim() !== '')) {
+  // 🚨 [학년별 행사 — Codex 4번, 2026-11-29] 이 학년 행이 있으면 그 행만 본다. 예전엔 "그 자리 행이 전부 행사"를
+  // 먼저 봐서 1학년 '진로활동'·2학년 '안전교육'인 교시에 2학년 화면도 첫 행(1학년) 행사를 보였다.
+  const ownSched = periodScheds.find(s => String(s.target_grade) === String(vGrade));
+  if (ownSched && !(ownSched.event_title && ownSched.event_title.trim() !== '')) {
+    // 이 학년은 이 교시가 수업 — 남의 학년 행사로 덮지 않는다(아래 인스턴스 수집으로)
+  } else if (!ownSched && periodScheds.length > 0 && periodScheds.every(s => s.event_title && s.event_title.trim() !== '')) {
     const hasSep = periodScheds.some(s => s.is_separate);
     const cls = hasSep ? 'st-cell-event-sep' : 'st-cell-event';
     const evT = periodScheds[0].event_short_name || periodScheds[0].event_title.slice(0, 5);
@@ -1827,25 +1902,28 @@ function onClassroomToggle(checked) {
 
 // ── 날짜 이동 ──
 function moveDay(tab, delta) {
-  const d = addDays(state[tab], delta);
-  const weekdayTabs = ['calendar', 'periods', 'morning'];
-  state[tab] = weekdayTabs.includes(tab) ? skipToWeekday(d, delta) : d;
+  // 하루 단위 탭은 셋(calendar·periods·morning) 다 평일만 넘긴다
+  const next = dayStep(state[tab], delta);
+  if (!next) return;
+  state[tab] = next;
   loadTab(tab);
 }
 function goToday(tab) {
-  if (tab === 'timetable') { const _td = new Date().getDay(); state.timetableWeek = (_td === 0 || _td === 6) ? 1 : 0; loadTimetable(); return; }
-  if (tab === 'academic')  { state.academic = new Date(); loadAcademic(); return; }
-  state[tab] = new Date();
+  if (tab === 'timetable') { const _td = koreaNow().getDay(); state.timetableWeek = (_td === 0 || _td === 6) ? 1 : 0; loadTimetable(); return; }
+  if (tab === 'academic')  { state.academic = koreaNow(); loadAcademic(); return; }
+  state[tab] = koreaNow();
   if (['calendar', 'periods', 'morning'].includes(tab)) {
     state[tab] = skipToWeekday(state[tab], 1);
   }
   loadTab(tab);
 }
 function moveMonth(delta) {
+  if (!monthStepOk(state.academic, delta)) return;
   state.academic = shiftMonth(state.academic, delta);
   loadAcademic();
 }
 function moveWeek(delta) {
+  if (!weekStepOk(state.timetableWeek, delta)) return;
   state.timetableWeek += delta;
   loadTimetable();
 }
@@ -1861,6 +1939,7 @@ function selectGrade(el) {
 let _calTimer = null;
 
 async function loadCalendar() {
+  updateNavLimits();
   if (_calTimer) { clearInterval(_calTimer); _calTimer = null; }
   const d = state.calendar;
   document.getElementById('calendar-date-label').textContent = dateLabel(d);
@@ -1920,7 +1999,7 @@ async function loadCalendar() {
 
   // 별도 시간표 alt_day 필터링용: 이 날짜의 "유효 요일" 계산
   const _calDayNames = ['sun','mon','tue','wed','thu','fri','sat'];
-  const _calNaturalDay = _calDayNames[new Date(dateStr).getDay()];
+  const _calNaturalDay = _calDayNames[dowOfYmd(dateStr)];
   const _calAltEntry = schedules.find(s => s.alt_day && s.alt_day !== 'none');
   const _calExpectedDay = _calAltEntry ? _calAltEntry.alt_day : _calNaturalDay;
 
@@ -2130,7 +2209,7 @@ async function loadCalendar() {
   const _clBtn = document.getElementById('cal-cl-trigger');
   if (_clBtn) _clBtn.classList.toggle('has-todos', todos.length > 0);
 
-  renderCalendarGrid(el, { academics, events, otherEvents, allDayEvs, isCurrentDay: fmt(new Date()) === dateStr, memos });
+  renderCalendarGrid(el, { academics, events, otherEvents, allDayEvs, isCurrentDay: fmt(koreaNow()) === dateStr, memos });
 }
 
 // ── 캘린더 시간 범위(분) ─────────────────────────────
@@ -2154,6 +2233,19 @@ function applyCalRangeFromSchool(school) {
 // 🔗 [공용 판정기] 이스케이프·휴업일·시간범위·컬럼배치는 js/calendar-common.js 하나만 고친다.
 // 얇은 함수로 감싸 호이스팅시킨다 — 스크립트 태그 순서나 선언 위치에 영향받지 않게.
 function escHtml(v) { return CalendarCommon.escapeHtml(v); }
+// 일과 한 칸의 비교 열쇠 — 시각에 더해 행사명·약어·임장 여부까지. 시각만 보면 학년마다 행사가 달라도
+// 공통 일과로 합쳐 첫 학년 행사가 모두에게 보였다(Codex 4번, 2026-11-29). 교사용·학생용 일과가 같이 쓴다.
+function mobilePeriodSig(s) {
+  const ev = (s.event_title || '').trim();
+  return `${s.start_time}~${s.end_time}|${ev}|${ev ? (s.event_short_name || '') : ''}|${ev && s.is_separate ? 1 : 0}`;
+}
+// 🚨 [2026-11-29] 시각이 같아도 학년마다 있는 교시(자리)가 다르면(학년별 단축·학년별 최대 교시) 학년을 골라 봐야 한다 —
+// 시각만 비교하면 첫 학년 행만 대표로 보여 줘 늦게 하교하는 학년의 뒤 교시가 빠졌다. TimetableViewerPopup dailyGradeRowsDiffer와 같은 규칙.
+function mobileGradeOrdersDiffer(gradeRows) {
+  const ordersBy = {};
+  gradeRows.forEach(s => { (ordersBy[s.target_grade] = ordersBy[s.target_grade] || []).push(parseInt(s.display_order)); });
+  return new Set(Object.values(ordersBy).map(a => a.sort((x, y) => x - y).join(','))).size > 1;
+}
 // 🔒 교사 번호로 쓸 수 있는 글자인가(data-sync의 teacherIdText와 같은 기준). 번호는 조회 조건 글자에 이어
 // 붙으므로, 따옴표·쉼표·괄호가 섞인 값은 명단에 올리지도 고르지도 않는다(2026-11-15 보안 리뷰 라운드 5 2차).
 function isTeacherIdText(v) { return /^[0-9A-Za-z_-]{1,64}$/.test(String(v)); }
@@ -2358,7 +2450,7 @@ function _calUpdateNowLine() {
   if (!col) { if (_calTimer) { clearInterval(_calTimer); _calTimer = null; } return; }
   const PX = 1.2;
   let line = col.querySelector('.tg-now-line');
-  const now = new Date();
+  const now = koreaNow();
   const nowMins = now.getHours() * 60 + now.getMinutes();
   if (nowMins < CAL_START_MINS || nowMins >= CAL_END_MINS) { if (line) line.remove(); return; }
   if (!line) { line = document.createElement('div'); line.className = 'tg-now-line'; col.appendChild(line); }
@@ -2374,6 +2466,7 @@ function _calUpdateNowLine() {
 function isHolidayColor(hex) { return CalendarCommon.isHolidayColor(hex); }
 
 async function loadAcademic() {
+  updateNavLimits();
   const d = state.academic;
   const year = d.getFullYear(), month = d.getMonth();
   document.getElementById('academic-month-label').textContent = `${year}년 ${month+1}월`;
@@ -2410,7 +2503,7 @@ async function loadAcademic() {
   </tr></thead><tbody>`;
 
   let cur = new Date(gridStart);
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
   let inMonth = false;
   let weekCount = 0;
 
@@ -2470,6 +2563,7 @@ function _periodGradeSelect(uid, grade, containerId) {
 }
 
 async function loadPeriods() {
+  updateNavLimits();
   const d = state.periods;
   document.getElementById('periods-date-label').textContent = dateLabel(d);
   const el = document.getElementById('periods-content');
@@ -2515,9 +2609,9 @@ async function loadPeriods() {
     [...allRows, ...gradeRows].forEach(s => {
       const key = s.display_order;
       if (!checkByOrder[key]) checkByOrder[key] = new Set();
-      checkByOrder[key].add(`${s.start_time}~${s.end_time}`);
+      checkByOrder[key].add(mobilePeriodSig(s));
     });
-    if (Object.values(checkByOrder).some(set => set.size > 1)) {
+    if (Object.values(checkByOrder).some(set => set.size > 1) || mobileGradeOrdersDiffer(gradeRows)) {
       const grades = [...new Set(gradeRows.map(s => s.target_grade))].sort();
       const uid = `pg_${fmt(d).replace(/-/g, '')}`;
 
@@ -2670,12 +2764,32 @@ function loadTtTeacherList() {
   return _ttTeacherListPromise;
 }
 
+// 📄 [1,000행 넘게 받기 — 2026-11-30 Codex 교차검토 5번] Supabase는 한 응답을 1,000행에서 조용히 자른다(오류 없음).
+// 명단은 4주 창 전체(하루 약 180행 × 수업일 20일 ≈ 3,600행)에서 뽑으므로, 예전처럼 .limit(5000) 한 번이면 뒤쪽 날짜에만
+// 나오는 교사·학급(임장 교사 등)이 빠진 채 "성공한 명단"으로 남았다. 1,000행씩 끝까지 받는다.
+// 🚨 위치(.range)가 아니라 "마지막으로 받은 internal_id보다 큰 것"으로 이어 받는다(5번 2차) — 페이지 사이에 날짜별
+// 동기화(data-sync replaceTimetableByDates: 지우고 다시 넣기)가 끼면 위치가 밀려 뒤쪽 행이 통째로 빠졌다. internal_id는
+// 서버 PC의 행 id라 다시 넣어도 같다. 그래서 select에 internal_id를 꼭 넣을 것.
+const SB_PAGE_ROWS = 1000;
+async function sbFetchAllRows(makeQuery) {
+  const rows = [];
+  let after = null;
+  for (;;) {
+    let q = makeQuery();
+    if (after !== null) q = q.gt('internal_id', after);
+    const { data, error } = await q.order('internal_id').limit(SB_PAGE_ROWS);
+    if (error) return { data: null, error };
+    rows.push(...(data || []));
+    if (!data || data.length < SB_PAGE_ROWS) return { data: rows, error: null };
+    after = data[data.length - 1].internal_id;
+  }
+}
+
 async function _fetchTtTeacherList() {
   const schoolId = me.user_metadata.school_id;
-  const { data, error } = await sb.from('daily_timetable')
-    .select('teacher_id, teacher_name')
-    .eq('school_id', schoolId)
-    .limit(5000);
+  const { data, error } = await sbFetchAllRows(() => sb.from('daily_timetable')
+    .select('internal_id, teacher_id, teacher_name')
+    .eq('school_id', schoolId));
   if (error) { console.error('[교사 명단] 조회 실패:', error); return false; }
   if (!data) return true;
   const seen = new Set();
@@ -2794,7 +2908,7 @@ function setTtView(mode) {
 // (로그인 때 실패한 경우) loadClassTtForTeacher가 다시 받는다.
 async function loadTtClasses() {
   const schoolId = me.user_metadata.school_id;
-  const { data, error } = await sb.from('daily_timetable').select('grade, class_num').eq('school_id', schoolId).limit(3000);
+  const { data, error } = await sbFetchAllRows(() => sb.from('daily_timetable').select('internal_id, grade, class_num').eq('school_id', schoolId));
   if (error) { console.error('[학급 목록] 조회 실패:', error); return false; }
   ttClass.loaded = true;
   if (!data) return true;
@@ -2855,10 +2969,10 @@ async function loadClassTtForTeacher() {
     el.innerHTML = '<div style="background:white;padding:48px 24px;text-align:center;color:#ccc;font-size:14px;">학년과 반을 선택해주세요.</div>';
     return;
   }
-  const monday = getMonday(new Date(), state.timetableWeek);
+  const monday = getMonday(koreaNow(), state.timetableWeek);
   const days   = [0,1,2,3,4].map(i => addDays(monday, i));
   const dates  = days.map(fmt);
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
   const schoolId = me.user_metadata.school_id;
 
   document.getElementById('timetable-week-label').textContent =
@@ -2954,11 +3068,12 @@ async function loadClassTtForTeacher() {
 }
 
 async function loadTimetable() {
+  updateNavLimits();
   if (ttClass.viewMode === 'class') { await loadClassTtForTeacher(); return; }
-  const monday = getMonday(new Date(), state.timetableWeek);
+  const monday = getMonday(koreaNow(), state.timetableWeek);
   const days   = [0,1,2,3,4].map(i => addDays(monday, i));
   const dates  = days.map(fmt);
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
   const schoolId = me.user_metadata.school_id;
   const teacherId = ttTargetTeacherId || String(me.user_metadata.teacher_id);
 
@@ -3076,7 +3191,7 @@ function buildMobileCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, teach
   // 스냅샷에 남아 있을 수 있다 — 이 날짜의 "유효 요일"과 day_of_week가 다른 별도 시간표
   // 블록은 판정에 넣기 전에 걷어낸다. 모바일 스냅샷 고유 사정이라 공용 판정기 밖에 둔다.
   const _ttDayNames = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  const _ttNaturalDay = _ttDayNames[new Date(dateStr).getDay()];
+  const _ttNaturalDay = _ttDayNames[dowOfYmd(dateStr)];
   const _ttAltEntry = dayScheds.find(s => s.alt_day && s.alt_day !== 'none');
   const _ttExpectedDay = _ttAltEntry ? _ttAltEntry.alt_day : _ttNaturalDay;
   const usable = allInst.filter(i =>
@@ -3217,14 +3332,14 @@ function closeFreeCheckModal() {
 }
 
 function fcWeekDates() {
-  const monday = getMonday(new Date(), fcWeekOffset);
+  const monday = getMonday(koreaNow(), fcWeekOffset);
   return [0, 1, 2, 3, 4].map(i => fmt(addDays(monday, i)));
 }
 
 // 이 앱이 말하는 "오늘 주"의 오프셋. 토·일이면 지난 주가 아니라 다가오는 주를 뜻한다
 // (state.timetableWeek 초기값·goToday('timetable')과 같은 규칙).
 function fcTodayWeekOffset() {
-  const day = new Date().getDay();
+  const day = koreaNow().getDay();
   return (day === 0 || day === 6) ? 1 : 0;
 }
 
@@ -3239,6 +3354,7 @@ function updateFcWeekLabel() {
 }
 
 async function fcChangeWeek(delta) {
+  if (!weekStepOk(fcWeekOffset, delta)) return;
   fcWeekOffset += delta;
   await fcLoadWeekData();
 }
@@ -3249,6 +3365,7 @@ async function fcGoToday() {
 }
 
 async function fcLoadWeekData() {
+  updateNavLimits();
   const seq = ++fcLoadSeq;
   updateFcWeekLabel();
   fcSelectedCell = null;
@@ -3325,7 +3442,7 @@ function renderFcLoadError() {
 // 따라오지 않는다. 🚨 buildMobileCell 쪽을 고치면 여기도 같이 고쳐야 한다.
 function fcUsableInstances(dateStr, dayScheds, dayInst) {
   const dayNames = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  const naturalDay = dayNames[new Date(dateStr).getDay()];
+  const naturalDay = dayNames[dowOfYmd(dateStr)];
   const altEntry = dayScheds.find(s => s.alt_day && s.alt_day !== 'none');
   const expectedDay = altEntry ? altEntry.alt_day : naturalDay;
   return dayInst.filter(i =>
@@ -3421,7 +3538,7 @@ function renderFcGrid() {
   const container = document.getElementById('fc-grid-area');
   const DAY_NAMES = ['월', '화', '수', '목', '금'];
   const dates = fcWeekDates();
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
   const weekScheds = fcAllScheds.filter(s => dates.includes(s.target_date));
   const selectedList = Array.from(fcSelectedTeacherIds);
   const total = selectedList.length;
@@ -3524,7 +3641,7 @@ function renderFcGrid() {
 }
 
 function fcClickCell(dateStr, row, grades) {
-  const todayStr = fmt(new Date());
+  const todayStr = fmt(koreaNow());
   if (dateStr < todayStr) return;
   fcSelectedCell = { date: dateStr, row, grades: grades || null };
   renderFcGrid();
@@ -3626,6 +3743,7 @@ function renderFcTeacherList() {
 
 // ════════════════ 5. 조종례 ════════════════
 async function loadMorning() {
+  updateNavLimits();
   const d = state.morning;
   document.getElementById('morning-date-label').textContent = dateLabel(d);
   const el = document.getElementById('morning-content');
@@ -3676,8 +3794,8 @@ async function _loadDeadlinePanel() {
   if (!me) return;
   const schoolId  = me.user_metadata.school_id;
   const teacherId = String(me.user_metadata.teacher_id);
-  const dFrom  = fmt(addDays(new Date(), -30));
-  const dUntil = fmt(addDays(new Date(),  14));
+  const dFrom  = fmt(addDays(koreaNow(), -30));
+  const dUntil = fmt(addDays(koreaNow(),  14));
 
   const seq = beginLoad('deadline');
   const { results, error } = await fetchAll([sb.from('my_calendar').select('internal_id, title, date')
@@ -3698,7 +3816,7 @@ async function _loadDeadlinePanel() {
   if (items.length === 0) {
     bodyEl.innerHTML = '<div class="cdp-empty">마감 업무가 없습니다.</div>';
   } else {
-    const todayStr = fmt(new Date());
+    const todayStr = fmt(koreaNow());
     bodyEl.innerHTML = items.map(item => {
       const diff = Math.round((new Date(item.date) - new Date(todayStr)) / 86400000);
       const dLabel = diff === 0 ? 'D-Day' : diff > 0 ? `D-${diff}` : `D+${Math.abs(diff)}`;
