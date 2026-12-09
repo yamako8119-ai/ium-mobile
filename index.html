@@ -3742,6 +3742,19 @@ function renderFcTeacherList() {
 }
 
 // ════════════════ 5. 조종례 ════════════════
+// 조종례 대상 학년: '전학년' / '2학년' / '1학년,2학년'(몇 학년 묶음).
+// PC는 public/js/morning-grade.js 한 곳에서 판정하는데, 모바일은 따로 배포돼 그 파일을 못 불러서 같은 규칙을 한 벌 둔다.
+// 그쪽을 바꾸면 여기도 같이 고칠 것.
+function morningGradeIncludes(target, grade) {
+  if (target === '전학년') return true;
+  return String(target || '').split(',').includes(String(grade));
+}
+function morningGradeLabel(target) {
+  const parts = String(target || '').split(',');
+  if (parts.length < 2) return target || '';
+  return parts.map(p => parseInt(p, 10)).join('·') + '학년';
+}
+
 async function loadMorning() {
   updateNavLimits();
   const d = state.morning;
@@ -3750,13 +3763,13 @@ async function loadMorning() {
 
   const grade = state.morningGrade;
   const seq = beginLoad('morning');
+  // 학년은 받아 와서 거른다 — '1학년,2학년' 같은 묶음이 있어서 칸 값이 같은지로는 못 고른다(morningGradeIncludes).
   const { results, error } = await fetchAll([sb.from('announcements')
     .select('*').eq('school_id', me.user_metadata.school_id).eq('date', fmt(d))
-    .in('target_grade', [grade, '전학년'])
     .order('id')]);
   if (isStale('morning', seq)) return;
   if (error) { console.error('[조종례] 조회 실패:', error); el.innerHTML = loadErrorHtml('loadMorning()'); return; }
-  const data = results[0].data;
+  const data = (results[0].data || []).filter(a => morningGradeIncludes(a.target_grade, grade));
 
   if (!data || data.length === 0) {
     el.innerHTML = emptyHtml('campaign', '이 날의 전달사항이 없습니다.');
@@ -3771,7 +3784,7 @@ async function loadMorning() {
       <div class="morning-row">
         <div class="morning-meta">
           <span class="cat-badge">${escHtml(a.category || '공지')}</span>
-          <span class="grade-tag">${escHtml(a.target_grade)}</span>
+          <span class="grade-tag">${escHtml(morningGradeLabel(a.target_grade))}</span>
         </div>
         <div class="morning-title">${escHtml(a.title)}</div>
         ${a.content ? `<div class="morning-content">${escHtml(a.content)}</div>` : ''}
