@@ -2296,7 +2296,7 @@ async function loadCalendar() {
 
 // ════════════════ 1-1. 내 일정 월간(4주) ════════════════
 // PC 내 캘린더 월간(WeeklyPopup.html renderMonth)과 같은 꼴. 칸에는 날짜에 묶인 것만 —
-// 학사일정 → 제출 마감 → 일정(시각순, 정기 업무는 맨 뒤). 수업·방과후·임장·공용교실·메모는 일간에서 본다.
+// 학사일정 → 제출 마감 → 일정(시각순) → 임장(교시순) → 정기 업무. 수업·방과후·공용교실·메모는 일간에서 본다.
 // 모바일엔 4주(지난주 월 ~ 다다음 주 일, mobileRange)만 올라오므로 넘기기 없이 한 화면에 그린다.
 // 일요일 시작 4줄(2026-12-19 사용자): 첫 칸(창 앞 일요일)은 빈 칸, 창 마지막 일요일 하루는 생략 —
 // 주말엔 일정이 거의 없어 5줄로 늘리는 것보다 칸 높이를 지키는 쪽을 골랐다.
@@ -2308,7 +2308,7 @@ async function loadCalendar() {
 let calView = localStorage.getItem('mobile_cal_view') === 'month' ? 'month' : 'day';
 let _mvSel = null;   // 고른 날 'YYYY-MM-DD'
 let _mvLast = null;  // 마지막으로 받은 4주 자료 — 필터를 바꾸면 다시 받지 않고 이것으로 다시 그린다
-const MV_EV_COLOR = { personal: '#22c55e', event: '#1a73e8', routine: '#0891b2' };
+const MV_EV_COLOR = { personal: '#22c55e', event: '#1a73e8', routine: '#0891b2', supervision: '#a855f7' };
 const MV_DL_COLOR = '#e11d48';
 // 고른 값은 저장하지 않는다 — 앱을 새로 열면 늘 전부 켜짐(PC 월간 필터와 같은 규칙, 2026-12-12 사용자)
 const MV_FILTERS = [
@@ -2317,6 +2317,8 @@ const MV_FILTERS = [
   { key: 'personal', label: '개인 일정', color: MV_EV_COLOR.personal },
   { key: 'event',    label: '단체 일정', color: MV_EV_COLOR.event },
   { key: 'routine',  label: '정기 업무', color: MV_EV_COLOR.routine },
+  // 임장은 PC 월간에선 처음에 꺼져 있지만 모바일은 켠 채로 연다(2026-12-19 사용자: "임장지도도 표시해야지")
+  { key: 'supervision', label: '임장', color: MV_EV_COLOR.supervision },
 ];
 const _mvFilterOn = Object.fromEntries(MV_FILTERS.map(f => [f.key, true]));
 
@@ -2409,18 +2411,23 @@ async function loadCalMonth() {
       .eq('school_id', schoolId).eq('teacher_id', teacherId)
       .gte('date', start).lte('date', to).in('type', ['event', 'routine', 'personal', 'deadline'])
       .order('date').order('start_time', { nullsFirst: true }),
+    // 🩺 임장은 일정(my_calendar)이 아니라 시간표 사본(daily_timetable)에 'supervision_' 과목으로 온다 — 일간 보기와 같은 출처
+    sb.from('daily_timetable').select('target_date,subject_name,period_num,status,supervision_role,supervision_reason')
+      .eq('school_id', schoolId).eq('teacher_id', teacherId)
+      .gte('target_date', start).lte('target_date', to).like('subject_name', 'supervision%')
+      .order('target_date').order('period_num'),
   ]);
   if (isStale('calendar', seq)) return;
   if (error) { console.error('[내 일정 월간] 조회 실패:', error); el.innerHTML = loadErrorHtml('loadCalendar()'); return; }
-  const [acRes, calRes] = results;
+  const [acRes, calRes, supRes] = results;
   // 한 응답 1000행 상한 — 넘으면 오류 없이 잘린다(교사 한 명 4주라 닿을 일은 없지만 조용히 빠지지 않게)
-  if ((calRes.data || []).length >= 1000 || (acRes.data || []).length >= 1000)
+  if (results.some(r => (r.data || []).length >= 1000))
     console.error('[내 일정 월간] 응답이 1000행 상한에 닿아 일부가 빠졌을 수 있음');
-  _mvLast = { gridStart, start, academics: acRes.data || [], events: calRes.data || [] };
+  _mvLast = { gridStart, start, academics: acRes.data || [], events: calRes.data || [], sups: supRes.data || [] };
   renderCalMonth(el, _mvLast);
 }
 
-function renderCalMonth(el, { gridStart, start, academics, events }) {
+function renderCalMonth(el, { gridStart, start, academics, events, sups = [] }) {
   const days = {};
   const dayOf = k => (days[k] || (days[k] = { ac: [], dl: [], ev: [], holiday: false }));
   academics.forEach(ac => {
@@ -2435,8 +2442,24 @@ function renderCalMonth(el, { gridStart, start, academics, events }) {
     if (e.type === 'deadline') d.dl.push({ title: e.title || '' });
     else d.ev.push({ type: e.type, title: String(e.title || '').replace(/^fixed_/, ''), start: (e.start_time || '').slice(0, 5) });
   });
-  // 정기 업무는 날마다 되풀이되는 일이 많아, 칸이 모자라면 먼저 접히도록 맨 뒤로(PC 월간과 같다)
-  Object.values(days).forEach(d => d.ev.sort((a, b) => ((a.type === 'routine') - (b.type === 'routine')) || a.start.localeCompare(b.start)));
+  // 🩺 임장 — 일간과 같은 규칙: 빠진(vacated/absent) 것은 빼고, 휴업일엔 시간표째 안 보이므로 뺀다.
+  // 이름 뒤에 정/부 감독, 예외 사유("/출장" 같은 것 — 그 시간엔 임장을 안 한다)를 괄호로 붙인다(PC와 같다).
+  // 시각 대신 교시를 쓴다 — 시각을 알려면 학년별 일과를 4주치 더 받아야 해서다.
+  if (_mvFilterOn.supervision) sups.forEach(t => {
+    if (t.status === 'vacated' || t.status === 'absent') return;
+    const d = dayOf(t.target_date);
+    if (d.holiday) return;
+    const reason = t.supervision_reason ? ` (${t.supervision_reason})` : '';
+    d.ev.push({
+      type: 'supervision', title: String(t.subject_name || '').replace(/^supervision_/, '') + (t.supervision_role || '') + reason,
+      start: '', period: Number(t.period_num) || 0,
+    });
+  });
+  // 개인·단체 일정(시각순) → 임장(교시순) → 정기 업무. 정기 업무는 날마다 되풀이되는 일이 많아,
+  // 칸이 모자라면 먼저 접히도록 맨 뒤로(PC 월간과 같다)
+  const mvRank = ev => (ev.type === 'routine' ? 2 : ev.type === 'supervision' ? 1 : 0);
+  Object.values(days).forEach(d => d.ev.sort((a, b) =>
+    (mvRank(a) - mvRank(b)) || a.start.localeCompare(b.start) || ((a.period || 0) - (b.period || 0))));
 
   const today = fmt(koreaNow());
   if (_mvSel && (_mvSel < start || _mvSel > fmt(addDays(gridStart, 27)))) _mvSel = null;   // 날이 바뀌어 창 밖으로 나간 선택
@@ -2503,7 +2526,10 @@ function mvList(d) {
   };
   d.ac.forEach(a => { add('ac', a.title).style.color = a.color; });
   d.dl.forEach(t => add('dl', t.title));
-  d.ev.forEach(ev => { add('ev', ev.title, ev.start).style.background = MV_EV_COLOR[ev.type] || MV_EV_COLOR.event; });
+  d.ev.forEach(ev => {
+    const time = ev.type === 'supervision' ? (ev.period ? `${ev.period}교시` : '') : ev.start;
+    add('ev', ev.title, time).style.background = MV_EV_COLOR[ev.type] || MV_EV_COLOR.event;
+  });
   return list;
 }
 
