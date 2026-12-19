@@ -202,6 +202,36 @@
     .cal-body  { flex: 1; position: relative; overflow: hidden; }
     .cal-scroll { height: 100%; overflow-y: auto; }
 
+    /* ── 날짜·월 고르기 — 날짜 줄 글자를 누르면 달력(또는 월 표)이 뜬다. 고를 수 있는 건 조회 범위 안만 ── */
+    .pickable { cursor: pointer; border-radius: 8px; padding: 3px 6px; -webkit-tap-highlight-color: transparent; }
+    .pickable::after { content: ''; display: inline-block; margin-left: 4px; vertical-align: middle; border: 4px solid transparent; border-top: 5px solid #94a3b8; border-bottom: 0; }
+    .pickable:active { background: #f1f5f9; }
+    /* 내 일정 월간의 "12.7 ~ 1.2"는 고를 것이 없다 */
+    #tab-calendar.mv-mode .date-label.pickable { pointer-events: none; }
+    #tab-calendar.mv-mode .date-label.pickable::after { display: none; }
+    #dp-backdrop { position: fixed; inset: 0; z-index: 400; background: rgba(15,23,42,.35); display: none; align-items: center; justify-content: center; }
+    #dp-backdrop.open { display: flex; }
+    .dp-card { width: min(320px, 92vw); background: #fff; border-radius: 16px; box-shadow: 0 12px 32px rgba(15,23,42,.25); padding: 10px 10px 12px; box-sizing: border-box; }
+    .dp-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 8px; }
+    .dp-title { font-size: 15px; font-weight: 700; color: #1e293b; }
+    .dp-nav { background: none; border: none; border-radius: 8px; padding: 4px 6px; color: #475569; display: flex; cursor: pointer; }
+    .dp-nav:disabled { color: #d0d0d0; cursor: default; }
+    .dp-nav .material-symbols-outlined { font-size: 22px; }
+    /* 크기 고정: 날짜는 늘 6줄, 월 표는 같은 높이에 4줄 */
+    .dp-body { height: 268px; display: flex; flex-direction: column; }
+    .dp-dow, .dp-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+    .dp-dow > div { text-align: center; font-size: 11px; font-weight: 700; color: #999; padding: 4px 0 6px; }
+    .dp-dow > .sun { color: #e74c3c; }
+    .dp-dow > .sat { color: #3b82f6; }
+    .dp-days { flex: 1; grid-template-rows: repeat(6, 1fr); }
+    .dp-months { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(4, 1fr); gap: 6px; padding-top: 4px; }
+    .dp-cell { border: none; background: none; font-family: inherit; font-size: 14px; font-weight: 600; color: #1e293b; border-radius: 999px; margin: 2px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .dp-months .dp-cell { border-radius: 10px; margin: 0; background: #f8fafc; }
+    .dp-cell:disabled { color: #d4d8de; cursor: default; background: none; }
+    .dp-cell.blank { visibility: hidden; }
+    .dp-cell.today { box-shadow: inset 0 0 0 1.5px #1a73e8; }
+    .dp-cell.cur { background: #1a73e8; color: #fff; }
+
     /* ── 내 일정 [일간|월간] — 월간은 PC 내 캘린더(WeeklyPopup) 월간과 같은 꼴, 모바일에 있는 4주만 ── */
     /* 전환 단추는 시간표 탭 [교사별|학급별](#tt-view-fab)과 같은 자리에 떠 있다 */
     #cal-view-fab { position: fixed; right: 16px; bottom: calc(56px + env(safe-area-inset-bottom) + 8px); z-index: 50; align-items: stretch; gap: 6px; }
@@ -513,7 +543,7 @@
     <div id="st-tab-academic" class="tab-panel">
       <div class="month-nav">
         <button class="nav-btn" onclick="stMoveMonth(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
-        <span class="month-label" id="st-academic-month-label"></span>
+        <span class="month-label pickable" id="st-academic-month-label" onclick="openMonthPicker('stAcademic')"></span>
         <button class="today-btn" onclick="stGoToday('academic')">이번 달</button>
         <button class="nav-btn" onclick="stMoveMonth(1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
@@ -534,7 +564,7 @@
       <div class="week-nav" style="position:sticky;top:0;z-index:9;">
         <button class="nav-btn" onclick="moveStudentWeek(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
         <span class="week-label" id="student-week-label"></span>
-        <button class="today-btn" onclick="moveStudentWeek(0, true)">이번 주로</button>
+        <button class="today-btn" onclick="moveStudentWeek(0, true)">이번 주</button>
         <button class="nav-btn" onclick="moveStudentWeek(1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
       <div class="student-tt-wrap">
@@ -546,7 +576,7 @@
     <div id="st-tab-periods" class="tab-panel">
       <div class="date-nav">
         <button class="nav-btn" onclick="stMoveDay(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
-        <span class="date-label" id="st-periods-date-label"></span>
+        <span class="date-label pickable" id="st-periods-date-label" onclick="openDayPicker('stPeriods')"></span>
         <button class="today-btn" onclick="stGoToday('periods')">오늘</button>
         <button class="nav-btn" onclick="stMoveDay(1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
@@ -587,7 +617,7 @@
     <div id="tab-calendar" class="tab-panel active">
       <div class="date-nav">
         <button class="nav-btn" onclick="moveDay('calendar', -1)"><span class="material-symbols-outlined">chevron_left</span></button>
-        <span class="date-label" id="calendar-date-label"></span>
+        <span class="date-label pickable" id="calendar-date-label" onclick="openDayPicker('calendar')"></span>
         <button class="today-btn" onclick="goToday('calendar')">오늘</button>
         <button class="nav-btn" onclick="moveDay('calendar', 1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
@@ -639,7 +669,7 @@
     <div id="tab-academic" class="tab-panel">
       <div class="month-nav">
         <button class="nav-btn" onclick="moveMonth(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
-        <span class="month-label" id="academic-month-label"></span>
+        <span class="month-label pickable" id="academic-month-label" onclick="openMonthPicker('academic')"></span>
         <button class="today-btn" onclick="goToday('academic')">이번 달</button>
         <button class="nav-btn" onclick="moveMonth(1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
@@ -650,7 +680,7 @@
     <div id="tab-periods" class="tab-panel">
       <div class="date-nav">
         <button class="nav-btn" onclick="moveDay('periods', -1)"><span class="material-symbols-outlined">chevron_left</span></button>
-        <span class="date-label" id="periods-date-label"></span>
+        <span class="date-label pickable" id="periods-date-label" onclick="openDayPicker('periods')"></span>
         <button class="today-btn" onclick="goToday('periods')">오늘</button>
         <button class="nav-btn" onclick="moveDay('periods', 1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
@@ -662,7 +692,7 @@
       <div class="week-nav">
         <button class="nav-btn" onclick="moveWeek(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
         <span class="week-label" id="timetable-week-label"></span>
-        <button class="today-btn" onclick="goToday('timetable')">이번 주로</button>
+        <button class="today-btn" onclick="goToday('timetable')">이번 주</button>
         <button class="nav-btn" onclick="moveWeek(1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
       <div class="tt-scroll"><div id="timetable-content"></div></div>
@@ -682,7 +712,7 @@
     <div id="tab-morning" class="tab-panel">
       <div class="date-nav" style="top:0">
         <button class="nav-btn" onclick="moveDay('morning', -1)"><span class="material-symbols-outlined">chevron_left</span></button>
-        <span class="date-label" id="morning-date-label"></span>
+        <span class="date-label pickable" id="morning-date-label" onclick="openDayPicker('morning')"></span>
         <button class="today-btn" onclick="goToday('morning')">오늘</button>
         <button class="nav-btn" onclick="moveDay('morning', 1)"><span class="material-symbols-outlined">chevron_right</span></button>
       </div>
@@ -735,6 +765,17 @@
     <button id="tt-toggle-class" onclick="setTtView('class')">학급별</button>
   </div>
 </div>
+<!-- 날짜·월 고르기 창 — 날짜 줄의 날짜(또는 월) 글자를 누르면 열린다. 크기 고정 -->
+<div id="dp-backdrop" onclick="if (event.target === this) closeDatePicker()">
+  <div class="dp-card">
+    <div class="dp-head">
+      <button type="button" class="dp-nav" id="dp-prev" onclick="dpShift(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
+      <span class="dp-title" id="dp-title"></span>
+      <button type="button" class="dp-nav" id="dp-next" onclick="dpShift(1)"><span class="material-symbols-outlined">chevron_right</span></button>
+    </div>
+    <div class="dp-body" id="dp-body"></div>
+  </div>
+</div>
 <!-- 내 일정 [일간|월간] — 시간표 탭의 [교사별|학급별]과 같은 자리·같은 모양 -->
 <div id="cal-view-fab" style="display:none">
   <!-- 월간 안내 — 같은 줄 왼쪽 끝. 부모(#cal-view-fab)와 함께 숨겨지도록 안에 두고 position:fixed로 화면 왼쪽에 붙인다 -->
@@ -760,7 +801,7 @@
     <div class="week-nav">
       <button class="nav-btn" onclick="fcChangeWeek(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
       <span class="week-label" id="fc-week-label"></span>
-      <button class="today-btn" id="fc-today-btn" onclick="fcGoToday()">이번 주로</button>
+      <button class="today-btn" id="fc-today-btn" onclick="fcGoToday()">이번 주</button>
       <button class="nav-btn" onclick="fcChangeWeek(1)"><span class="material-symbols-outlined">chevron_right</span></button>
     </div>
     <div class="fc-grid-scroll"><div id="fc-grid-area"></div></div>
@@ -1981,6 +2022,117 @@ function onClassroomToggle(checked) {
   localStorage.setItem('showClassroomInTimetable', checked ? 'true' : 'false');
   if (loginMode === 'student') loadStudentTimetable();
   else loadTimetable();
+}
+
+// ── 날짜·월 고르기 창 ──
+// 날짜 줄의 날짜(또는 월) 글자를 누르면 뜬다. 고를 수 있는 범위는 그 탭의 조회 범위와 같다 —
+// 하루 단위 탭은 mobileRange()의 4주 안 평일(좌우 화살표 dayStep과 같은 규칙),
+// 학사일정은 이번 학년도 3월부터(monthStepOk와 같은 아래 끝). 학사일정은 앞으로 입력된 것 전부가 올라오지만
+// 고르기 표는 이번·다음 학년도 두 장까지만 둔다(화살표로는 그 뒤로도 넘길 수 있다).
+const DP_DAY_TARGETS = {
+  calendar:  { get: () => state.calendar,   set: d => { state.calendar = d; loadTab('calendar'); } },
+  periods:   { get: () => state.periods,    set: d => { state.periods = d; loadTab('periods'); } },
+  morning:   { get: () => state.morning,    set: d => { state.morning = d; loadTab('morning'); } },
+  stPeriods: { get: () => stState.periods,  set: d => { stState.periods = d; loadStPeriods(); } },
+};
+const DP_MONTH_TARGETS = {
+  academic:   { get: () => state.academic,   set: d => { state.academic = d; loadAcademic(); } },
+  stAcademic: { get: () => stState.academic, set: d => { stState.academic = d; loadStAcademic(); } },
+};
+let _dp = null;   // { mode:'day'|'month', view: Date(그 달 1일 | 그 학년도 3월 1일), cur, min, max, set }
+
+function openDayPicker(key) {
+  if (key === 'calendar' && calView === 'month') return;
+  const t = DP_DAY_TARGETS[key];
+  const { start, end } = mobileRange();
+  const cur = t.get();
+  _dp = { mode: 'day', view: new Date(cur.getFullYear(), cur.getMonth(), 1), cur: fmt(cur), min: start, max: end, set: t.set };
+  dpRender();
+  document.getElementById('dp-backdrop').classList.add('open');
+}
+function openMonthPicker(key) {
+  const t = DP_MONTH_TARGETS[key];
+  const minMonth = mobileRange().academicStart;               // 이번 학년도 3월 1일
+  const maxMonth = new Date(minMonth.getFullYear() + 2, 1, 1); // 다음 학년도 2월
+  const cur = t.get();
+  const sy = cur.getMonth() >= 2 ? cur.getFullYear() : cur.getFullYear() - 1;   // 보고 있는 달의 학년도
+  const view = new Date(Math.min(Math.max(sy, minMonth.getFullYear()), minMonth.getFullYear() + 1), 2, 1);
+  _dp = { mode: 'month', view, cur: `${cur.getFullYear()}-${p2(cur.getMonth() + 1)}`, min: minMonth, max: maxMonth, set: t.set };
+  dpRender();
+  document.getElementById('dp-backdrop').classList.add('open');
+}
+function closeDatePicker() {
+  document.getElementById('dp-backdrop').classList.remove('open');
+  _dp = null;
+}
+function dpShift(delta) {
+  if (!_dp) return;
+  _dp.view = _dp.mode === 'day'
+    ? shiftMonth(_dp.view, delta)
+    : new Date(_dp.view.getFullYear() + delta, 2, 1);
+  dpRender();
+}
+function dpPick(d) {
+  const set = _dp && _dp.set;
+  closeDatePicker();
+  if (set) set(d);
+}
+function dpRender() {
+  const body = document.getElementById('dp-body');
+  const title = document.getElementById('dp-title');
+  const prev = document.getElementById('dp-prev'), next = document.getElementById('dp-next');
+  body.innerHTML = '';
+  const v = _dp.view;
+  if (_dp.mode === 'day') {
+    title.textContent = `${v.getFullYear()}년 ${v.getMonth() + 1}월`;
+    const monthFirst = fmt(v), monthLast = fmt(new Date(v.getFullYear(), v.getMonth() + 1, 0));
+    // 화살표는 그 방향 달에 고를 수 있는 날이 있을 때만
+    prev.disabled = monthFirst <= _dp.min;
+    next.disabled = monthLast >= _dp.max;
+    const dow = document.createElement('div');
+    dow.className = 'dp-dow';
+    dow.innerHTML = KO_DAY.map((n, i) => `<div class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${n}</div>`).join('');
+    const grid = document.createElement('div');
+    grid.className = 'dp-days';
+    const today = fmt(koreaNow());
+    const first = addDays(v, -v.getDay());   // 그 달 첫 주 일요일
+    for (let i = 0; i < 42; i++) {
+      const day = addDays(first, i), ds = fmt(day), col = day.getDay();
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dp-cell';
+      if (day.getMonth() !== v.getMonth()) { b.classList.add('blank'); b.disabled = true; grid.appendChild(b); continue; }
+      b.textContent = day.getDate();
+      // 하루 단위 탭은 평일만 넘긴다 — 주말과 4주 밖은 못 고른다
+      b.disabled = col === 0 || col === 6 || ds < _dp.min || ds > _dp.max;
+      if (ds === today) b.classList.add('today');
+      if (ds === _dp.cur) b.classList.add('cur');
+      if (!b.disabled) b.addEventListener('click', () => dpPick(new Date(ds + 'T00:00:00')));
+      grid.appendChild(b);
+    }
+    body.append(dow, grid);
+  } else {
+    const sy = v.getFullYear();
+    title.textContent = `${sy}학년도`;
+    prev.disabled = sy <= _dp.min.getFullYear();
+    next.disabled = sy >= _dp.max.getFullYear() - 1;
+    const grid = document.createElement('div');
+    grid.className = 'dp-months';
+    for (let i = 0; i < 12; i++) {
+      const m = new Date(sy, 2 + i, 1);   // 3월 ~ 다음 해 2월
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dp-cell';
+      b.textContent = `${m.getMonth() + 1}월`;
+      b.disabled = m < _dp.min || m > _dp.max;
+      const t = koreaNow();
+      if (m.getFullYear() === t.getFullYear() && m.getMonth() === t.getMonth()) b.classList.add('today');
+      if (`${m.getFullYear()}-${p2(m.getMonth() + 1)}` === _dp.cur) b.classList.add('cur');
+      if (!b.disabled) b.addEventListener('click', () => dpPick(m));
+      grid.appendChild(b);
+    }
+    body.appendChild(grid);
+  }
 }
 
 // ── 날짜 이동 ──
