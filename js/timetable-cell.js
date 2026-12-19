@@ -156,6 +156,10 @@
       const own = dayScheds.filter(s => String(s.target_grade) === String(g));
       return own.length > 0 ? own : dayScheds.filter(s => s.target_grade === 'all');
     };
+    // 그 학년 관점에서 이 줄이 행사인지 — 행사 행을 돌려준다(아니면 null)
+    const eventSchedFor = g => gradeRowsFor(g).find(s =>
+      parseInt(s.display_order) === rowOrder && s.event_title && s.event_title.trim() !== ''
+    ) || null;
 
     // ── 1. display_order → 실제 period_num 변환 + 슬롯 찾기 ──────
     let actualPeriod = rowOrder;
@@ -316,14 +320,24 @@
     // 일과시간 변경으로 같은 period_num을 가진 수업 슬롯과 행사 슬롯이 공존할 때 중복 방지.
     // Daily_Schedules의 event_title 누락 방어: 임장은 event_title이 안 붙은 교시에도
     // 배정될 수 있으므로(실제 사례: '창체'), 임장 인스턴스가 있으면 event slot처럼 취급한다.
-    // 📌 [학년별로 나누지 않는 이유] 빌더는 인스턴스마다 그 수업의 학년으로 행사 여부를
-    // 따지는데(isEventLocked) 여기는 슬롯 단위로 한 번에 감춘다. 둘이 갈리려면 한 교사가
-    // 같은 교시에 서로 다른 학년 수업을 가져야 하는데, 그런 시간표는 만들지 않는다 —
-    // 학년별 교시 시각으로 시각이 실제로 안 겹치더라도 마찬가지다. 수업 변동에서 "4교시"는
-    // 학년과 무관하게 같은 4교시로 취급해야 변동·점심시간 조정이 중복 없이 흘러가기
-    // 때문이다. 그래서 실데이터에서 두 판정은 항상 같은 답을 낸다.
+    // 🚨 [교사 뷰는 학년별로 감춘다] 행사 칸이라도 걷어낼 것은 "행사 중인 학년의 수업"뿐이다.
+    // 빌더(isEventLocked)·캘린더(syncCalendarChunk)도 수업마다 그 학년으로 따진다.
+    // 정규 시간표엔 한 교사가 같은 교시에 두 학년 수업을 갖는 일이 없지만, 다른 학년 행사로
+    // 비는 시간에 보강을 넣으면 생긴다 — 3학년 외부활동 날 3학년 미술 담당에게 2학년 보강을
+    // 배정하면, 그 칸에 3학년 미술(행사로 안 함)과 2학년 보강(실제로 함)이 같이 있다.
+    // 예전엔 칸을 통째로 감춰 보강이 교사 시간표·인쇄·모바일에서 사라졌고, 공강 찾기는
+    // 그 칸을 빈 시간으로 봤다(2026-12 수명중 진단). 2026-09에 같은 수정을 "그런 배치는
+    // 없다"는 이유로 되돌린 적 있는데, 그 전제가 이 경우에 깨진다.
+    // 학년이 없는 블록(별도 시간표 등)은 귀속 학년을 알 수 없어 지금처럼 슬롯 판정을 따른다.
+    // 학급 뷰는 한 학년만 보므로 슬롯 판정 그대로 둔다.
     if (isEventSlot) {
-      raw = raw.filter(isSupInst);
+      raw = raw.filter(i => {
+        if (isSupInst(i)) return true;
+        if (!isTeacher) return false;
+        const g = parseInt(i.grade);
+        if (!g) return false;
+        return !eventSchedFor(g);
+      });
     } else {
       const hasSuperInRaw = raw.some(isSupInst);
       const hasSeparateEventSlot = dayScheds.some(s =>

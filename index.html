@@ -202,6 +202,39 @@
     .cal-body  { flex: 1; position: relative; overflow: hidden; }
     .cal-scroll { height: 100%; overflow-y: auto; }
 
+    /* ── 내 일정 [일간|월간] — 월간은 PC 내 캘린더(WeeklyPopup) 월간과 같은 꼴, 모바일에 있는 4주만 ── */
+    .cal-view-seg { display: flex; border: 1.5px solid #1a73e8; border-radius: 6px; overflow: hidden; flex-shrink: 0; }
+    .cal-view-seg button { border: none; background: none; font-family: inherit; font-size: 12px; font-weight: 600; color: #1a73e8; padding: 4px 9px; cursor: pointer; }
+    .cal-view-seg button.on { background: #1a73e8; color: #fff; }
+    #tab-calendar.mv-mode .date-nav .nav-btn, #tab-calendar.mv-mode .date-nav .today-btn, #tab-calendar.mv-mode #cal-deadline-panel { display: none; }
+    #tab-calendar.mv-mode .date-nav .date-label { position: absolute; left: 50%; transform: translateX(-50%); }
+    /* 체크리스트 손잡이는 첫 줄 일요일 칸(4주 창 앞이라 늘 빈 칸) 위에 얹는다 */
+    #tab-calendar.mv-mode #cal-cl-trigger { top: 34px; }
+    #tab-calendar.mv-mode #calendar-content { height: 100%; }
+    .mv-wrap { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 4px 6px 8px; }
+    .mv-dow, .mv-weeks { display: grid; grid-template-columns: minmax(0, 0.5fr) repeat(5, minmax(0, 1fr)) minmax(0, 0.5fr); gap: 3px; }
+    .mv-dow > div { text-align: center; font-size: 11px; font-weight: 700; color: #999; padding: 4px 0; }
+    .mv-dow > .sun { color: #e74c3c; }
+    .mv-dow > .sat { color: #3b82f6; }
+    .mv-weeks { flex: 1; min-height: 0; grid-template-rows: repeat(4, minmax(64px, 1fr)); }
+    .mv-cell { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; background: #fff; border: 1px solid #eef0f3; border-radius: 6px; padding: 2px 2px 3px; box-sizing: border-box; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .mv-cell.weekend { background: #f8fafc; }
+    .mv-cell.past { opacity: 0.55; }
+    .mv-cell.out { background: transparent; border-color: transparent; cursor: default; opacity: 0.4; }
+    .mv-cell.sel { opacity: 1; border-color: #1a73e8; box-shadow: inset 0 0 0 1px #1a73e8; }
+    .mv-date { flex-shrink: 0; font-size: 11px; font-weight: 700; color: #475569; line-height: 1; padding: 2px 2px 3px; white-space: nowrap; }
+    .mv-date.sat { color: #3b82f6; }
+    .mv-date.sun, .mv-date.holiday { color: #e74c3c; }
+    .mv-cell.today .mv-date span { display: inline-block; min-width: 1.7em; padding: 2px 0; text-align: center; border-radius: 999px; background: #1a73e8; color: #fff; }
+    .mv-list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+    .mv-item { flex-shrink: 0; font-size: 10.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px 0 3px; border-radius: 3px; border-left: 2px solid #94a3b8; background: #f1f5f9; color: #1e293b; }
+    .mv-item.ac { font-weight: 700; }
+    .mv-item.dl { background: #fff1f2; color: #9f1239; border-left-color: #e11d48; }
+    .mv-item.mv-hide { display: none; }
+    .mv-more { flex-shrink: 0; font-size: 10px; font-weight: 700; color: #64748b; padding: 0 3px; white-space: nowrap; }
+    .mv-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; padding: 2px 1px; overflow: hidden; }
+    .mv-dots i { display: block; width: 6px; height: 6px; border-radius: 50%; }
+
     #cal-cl-trigger { position: absolute; left: 0; top: 10px; z-index: 25; background: white; border: 1.5px solid #e8e8e8; border-left: none; border-radius: 0 10px 10px 0; padding: 10px 5px 10px 3px; box-shadow: 3px 0 10px rgba(0,0,0,.08); cursor: pointer; display: flex; align-items: center; color: #94a3b8; transition: color .15s, background .15s; }
     #cal-cl-trigger:active { background: #f0fdfa; }
     #cal-cl-trigger .material-symbols-outlined { font-size: 16px; }
@@ -524,6 +557,10 @@
     <!-- 1. 캘린더 -->
     <div id="tab-calendar" class="tab-panel active">
       <div class="date-nav">
+        <div class="cal-view-seg">
+          <button type="button" id="calViewDay" onclick="setCalView('day')">일간</button>
+          <button type="button" id="calViewMonth" onclick="setCalView('month')">월간</button>
+        </div>
         <button class="nav-btn" onclick="moveDay('calendar', -1)"><span class="material-symbols-outlined">chevron_left</span></button>
         <span class="date-label" id="calendar-date-label"></span>
         <button class="today-btn" onclick="goToday('calendar')">오늘</button>
@@ -1944,6 +1981,9 @@ function selectGrade(el) {
 let _calTimer = null;
 
 async function loadCalendar() {
+  // 📅 월간이면 입구에서 가른다 — 탭 전환·앱 복귀·학교 설정 도착 등 loadCalendar를 부르는 곳이 그대로 월간에도 통하게
+  applyCalViewUI();
+  if (calView === 'month') return loadCalMonth();
   updateNavLimits();
   if (_calTimer) { clearInterval(_calTimer); _calTimer = null; }
   const d = state.calendar;
@@ -2216,6 +2256,193 @@ async function loadCalendar() {
 
   renderCalendarGrid(el, { academics, events, otherEvents, allDayEvs, isCurrentDay: fmt(koreaNow()) === dateStr, memos });
 }
+
+// ════════════════ 1-1. 내 일정 월간(4주) ════════════════
+// PC 내 캘린더 월간(WeeklyPopup.html renderMonth)과 같은 꼴. 칸에는 날짜에 묶인 것만 —
+// 학사일정 → 제출 마감 → 일정(시각순, 정기 업무는 맨 뒤). 수업·방과후·임장·공용교실·메모는 일간에서 본다.
+// 모바일엔 4주(지난주 월 ~ 다다음 주 일, mobileRange)만 올라오므로 넘기기 없이 한 화면에 그린다.
+// 일요일 시작 4줄(2026-12-19 사용자): 첫 칸(창 앞 일요일)은 빈 칸, 창 마지막 일요일 하루는 생략 —
+// 주말엔 일정이 거의 없어 5줄로 늘리는 것보다 칸 높이를 지키는 쪽을 골랐다.
+// 칸이 좁아(평일 약 55px) 시각은 쓰지 않고, 주말 칸(약 27px)은 글자 없이 색 점만 찍는다.
+// 칸을 누르면 고르고, 고른 칸을 한 번 더 누르면 일간 그날로 간다. 일간은 평일만 있어 주말은 고르기만 한다.
+let calView = localStorage.getItem('mobile_cal_view') === 'month' ? 'month' : 'day';
+let _mvSel = null;   // 고른 날 'YYYY-MM-DD'
+const MV_EV_COLOR = { personal: '#22c55e', event: '#1a73e8', routine: '#0891b2' };
+const MV_DL_COLOR = '#e11d48';
+
+function applyCalViewUI() {
+  const isMonth = calView === 'month';
+  document.getElementById('tab-calendar').classList.toggle('mv-mode', isMonth);
+  document.getElementById('calViewDay').classList.toggle('on', !isMonth);
+  document.getElementById('calViewMonth').classList.toggle('on', isMonth);
+}
+
+function setCalView(v) {
+  if (v === calView) return;
+  calView = v;
+  _mvSel = null;
+  localStorage.setItem('mobile_cal_view', v);
+  loadCalendar();
+}
+
+// 칸 바탕 옅은 색 — 학사일정 색은 학교가 고른 값이라 '#rrggbb' 꼴일 때만 투명도를 붙인다
+const mvTint = c => /^#[0-9a-f]{6}$/i.test(String(c || '')) ? c + '1f' : '#f1f5f9';
+
+async function loadCalMonth() {
+  updateNavLimits();
+  if (_calTimer) { clearInterval(_calTimer); _calTimer = null; }
+  const el = document.getElementById('calendar-content');
+  const { start } = mobileRange();
+  const winStart = new Date(start + 'T00:00:00');      // 지난주 월요일
+  const gridStart = addDays(winStart, -1);              // 그 앞 일요일 — 창 밖이라 빈 칸
+  const gridEnd = addDays(gridStart, 27);               // 4줄째 토요일
+  const to = fmt(gridEnd);
+  document.getElementById('calendar-date-label').textContent =
+    `${winStart.getMonth() + 1}.${winStart.getDate()} ~ ${gridEnd.getMonth() + 1}.${gridEnd.getDate()}`;
+
+  const schoolId = me.user_metadata.school_id;
+  const teacherId = String(me.user_metadata.teacher_id);
+  const seq = beginLoad('calendar');   // 일간과 같은 키 — 일간↔월간을 빨리 오가도 늦게 온 응답이 덮지 않게
+  const { results, error } = await fetchAll([
+    sb.from('academic_calendar').select('event_date,content,color,order_idx')
+      .eq('school_id', schoolId).gte('event_date', start).lte('event_date', to)
+      .order('event_date').order('order_idx'),
+    sb.from('my_calendar').select('date,type,title,start_time')
+      .eq('school_id', schoolId).eq('teacher_id', teacherId)
+      .gte('date', start).lte('date', to).in('type', ['event', 'routine', 'personal', 'deadline'])
+      .order('date').order('start_time', { nullsFirst: true }),
+  ]);
+  if (isStale('calendar', seq)) return;
+  if (error) { console.error('[내 일정 월간] 조회 실패:', error); el.innerHTML = loadErrorHtml('loadCalendar()'); return; }
+  const [acRes, calRes] = results;
+  // 한 응답 1000행 상한 — 넘으면 오류 없이 잘린다(교사 한 명 4주라 닿을 일은 없지만 조용히 빠지지 않게)
+  if ((calRes.data || []).length >= 1000 || (acRes.data || []).length >= 1000)
+    console.error('[내 일정 월간] 응답이 1000행 상한에 닿아 일부가 빠졌을 수 있음');
+  renderCalMonth(el, { gridStart, start, academics: acRes.data || [], events: calRes.data || [] });
+}
+
+function renderCalMonth(el, { gridStart, start, academics, events }) {
+  const days = {};
+  const dayOf = k => (days[k] || (days[k] = { ac: [], dl: [], ev: [], holiday: false }));
+  academics.forEach(ac => {
+    const d = dayOf(ac.event_date);
+    d.ac.push({ title: ac.content || '', color: ac.color });
+    if (isHolidayColor(ac.color)) d.holiday = true;
+  });
+  events.forEach(e => {
+    const d = dayOf(e.date);
+    if (e.type === 'deadline') d.dl.push({ title: e.title || '' });
+    else d.ev.push({ type: e.type, title: String(e.title || '').replace(/^fixed_/, ''), start: (e.start_time || '').slice(0, 5) });
+  });
+  // 정기 업무는 날마다 되풀이되는 일이 많아, 칸이 모자라면 먼저 접히도록 맨 뒤로(PC 월간과 같다)
+  Object.values(days).forEach(d => d.ev.sort((a, b) => ((a.type === 'routine') - (b.type === 'routine')) || a.start.localeCompare(b.start)));
+
+  const today = fmt(koreaNow());
+  const wrap = document.createElement('div');
+  wrap.className = 'mv-wrap';
+  const dow = document.createElement('div');
+  dow.className = 'mv-dow';
+  dow.innerHTML = KO_DAY.map((n, i) => `<div class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${n}</div>`).join('');
+  const weeks = document.createElement('div');
+  weeks.className = 'mv-weeks';
+  if (_mvSel && (_mvSel < start || _mvSel > fmt(addDays(gridStart, 27)))) _mvSel = null;   // 날이 바뀌어 창 밖으로 나간 선택
+
+  for (let i = 0; i < 28; i++) {
+    const day = addDays(gridStart, i), ds = fmt(day), col = day.getDay();
+    const weekend = col === 0 || col === 6;
+    const out = ds < start;
+    const d = days[ds];
+    const cell = document.createElement('div');
+    cell.className = 'mv-cell' + (weekend ? ' weekend' : '') + (out ? ' out' : '')
+      + (!out && ds < today ? ' past' : '') + (ds === today ? ' today' : '') + (ds === _mvSel ? ' sel' : '');
+    const date = document.createElement('div');
+    date.className = 'mv-date' + ((d && d.holiday) ? ' holiday' : col === 6 ? ' sat' : col === 0 ? ' sun' : '');
+    const num = document.createElement('span');
+    // 달이 넘어가는 첫날엔 월을 붙인다(PC 월간과 같다)
+    num.textContent = day.getDate() === 1 ? `${day.getMonth() + 1}.1` : String(day.getDate());
+    date.appendChild(num);
+    cell.appendChild(date);
+    if (!out) {
+      cell.appendChild(weekend ? mvDots(d) : mvList(d));
+      cell.addEventListener('click', () => mvTap(ds, weekend, cell));
+    }
+    weeks.appendChild(cell);
+  }
+  wrap.append(dow, weeks);
+  el.innerHTML = '';
+  el.appendChild(wrap);
+  requestAnimationFrame(mvFitAll);
+}
+
+// 평일 칸: 학사일정 → 제출 마감 → 일정
+function mvList(d) {
+  const list = document.createElement('div');
+  list.className = 'mv-list';
+  if (!d) return list;
+  const add = (cls, title, color, tint) => {
+    const it = document.createElement('div');
+    it.className = 'mv-item' + (cls ? ' ' + cls : '');
+    it.textContent = title;
+    if (color) { it.style.borderLeftColor = color; it.style.background = tint; }
+    list.appendChild(it);
+    return it;
+  };
+  d.ac.forEach(a => { const it = add('ac', a.title, a.color, mvTint(a.color)); it.style.color = a.color; });
+  d.dl.forEach(t => add('dl', t.title));
+  d.ev.forEach(ev => { const c = MV_EV_COLOR[ev.type] || '#1a73e8'; add('', ev.title, c, mvTint(c)); });
+  return list;
+}
+
+// 주말 칸: 글자 없이 색 점만
+function mvDots(d) {
+  const box = document.createElement('div');
+  box.className = 'mv-dots';
+  if (!d) return box;
+  const dot = c => { const i = document.createElement('i'); i.style.background = c; box.appendChild(i); };
+  d.ac.forEach(a => dot(a.color));
+  d.dl.forEach(() => dot(MV_DL_COLOR));
+  d.ev.forEach(ev => dot(MV_EV_COLOR[ev.type] || '#1a73e8'));
+  return box;
+}
+
+function mvTap(ds, weekend, cell) {
+  if (_mvSel === ds) {
+    if (weekend) return;
+    state.calendar = new Date(ds + 'T00:00:00');
+    setCalView('day');
+    return;
+  }
+  _mvSel = ds;
+  document.querySelectorAll('#calendar-content .mv-cell.sel').forEach(c => c.classList.remove('sel'));
+  cell.classList.add('sel');
+}
+
+// 칸에 다 안 들어가면 뒤에서부터 접고 "+N개"를 단다(PC 월간 _mvFitList와 같은 방식)
+function mvFitList(list) {
+  if (!list.clientHeight) return;   // 탭이 가려져 있으면 높이가 0 — 다 접어 버리지 않게
+  const items = [...list.querySelectorAll('.mv-item')];
+  const old = list.querySelector('.mv-more');
+  if (old) old.remove();
+  items.forEach(it => it.classList.remove('mv-hide'));
+  if (list.scrollHeight <= list.clientHeight + 1) return;
+  const more = document.createElement('div');
+  more.className = 'mv-more';
+  list.appendChild(more);
+  let n = 0;
+  for (let k = items.length - 1; k >= 0; k--) {
+    items[k].classList.add('mv-hide');
+    more.textContent = `+${++n}개`;
+    if (list.scrollHeight <= list.clientHeight + 1) break;
+  }
+}
+function mvFitAll() { document.querySelectorAll('#calendar-content .mv-list').forEach(mvFitList); }
+
+let _mvResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (calView !== 'month' || currentTab !== 'calendar') return;
+  clearTimeout(_mvResizeTimer);
+  _mvResizeTimer = setTimeout(mvFitAll, 100);
+});
 
 // ── 캘린더 시간 범위(분) ─────────────────────────────
 // 분 단위로 들고 있다 — 시작이 반 시(:30)일 수 있기 때문(출근시각 −30분을 30분 경계로 내림).
@@ -3950,7 +4177,9 @@ function emptyHtml(icon, msg) {
     const dy = e.changedTouches[0].clientY - startY;
     if (Math.abs(dx) < THRESHOLD || Math.abs(dx) < Math.abs(dy)) return;
     const dir = dx < 0 ? 1 : -1; // 왼쪽 스와이프 → 다음, 오른쪽 → 이전
-    if (currentTab === 'calendar' || currentTab === 'periods' || currentTab === 'morning') {
+    if (currentTab === 'calendar' && calView === 'month') {
+      return;   // 월간은 4주가 한 화면에 다 있어 넘길 곳이 없다
+    } else if (currentTab === 'calendar' || currentTab === 'periods' || currentTab === 'morning') {
       moveDay(currentTab, dir);
     } else if (currentTab === 'academic') {
       moveMonth(dir);
