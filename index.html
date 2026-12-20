@@ -2569,22 +2569,32 @@ async function loadCalMonth() {
       .gte('date', start).lte('date', to).in('type', ['event', 'routine', 'personal', 'deadline'])
       .order('date').order('start_time', { nullsFirst: true }),
     // 🩺 임장은 일정(my_calendar)이 아니라 시간표 사본(daily_timetable)에 'supervision_' 과목으로 온다 — 일간 보기와 같은 출처
-    sb.from('daily_timetable').select('target_date,subject_name,period_num,status,supervision_role,supervision_reason')
+    sb.from('daily_timetable').select('target_date,subject_name,period_num,grade,status,supervision_role,supervision_reason')
       .eq('school_id', schoolId).eq('teacher_id', teacherId)
       .gte('target_date', start).lte('target_date', to).like('subject_name', 'supervision%')
       .order('target_date').order('period_num'),
+    // 그날 일과에 있는 교시인가 — 일간은 단축 수업 등으로 빠진 교시의 임장을 숨기므로 월간도 같이 거른다.
+    // 학교 전체 4주치지만 하루 학년×교시 수십 행이라 1000행 상한 안이다(넘으면 아래에서 알린다).
+    sb.from('daily_schedules').select('target_date,period_num,target_grade')
+      .eq('school_id', schoolId).gte('target_date', start).lte('target_date', to).gt('period_num', 0),
   ]);
   if (isStale('calendar', seq)) return;
   if (error) { console.error('[내 일정 월간] 조회 실패:', error); el.innerHTML = loadErrorHtml('loadCalendar()'); return; }
-  const [acRes, calRes, supRes] = results;
+  const [acRes, calRes, supRes, schRes] = results;
   // 한 응답 1000행 상한 — 넘으면 오류 없이 잘린다(교사 한 명 4주라 닿을 일은 없지만 조용히 빠지지 않게)
   if (results.some(r => (r.data || []).length >= 1000))
     console.error('[내 일정 월간] 응답이 1000행 상한에 닿아 일부가 빠졌을 수 있음');
-  _mvLast = { gridStart, start, academics: acRes.data || [], events: calRes.data || [], sups: supRes.data || [] };
+  // 날짜 → 학년 → 그날 있는 교시. 학년 행이 없으면 'all' 행을 쓴다(일간 gradeSchedsMap과 같은 폴백)
+  const periodsByDay = {};
+  cleanSchedRows(schRes.data).forEach(r => {
+    const byGrade = periodsByDay[r.target_date] || (periodsByDay[r.target_date] = {});
+    (byGrade[String(r.target_grade)] || (byGrade[String(r.target_grade)] = new Set())).add(r.period_num);
+  });
+  _mvLast = { gridStart, start, academics: acRes.data || [], events: calRes.data || [], sups: supRes.data || [], periodsByDay };
   renderCalMonth(el, _mvLast);
 }
 
-function renderCalMonth(el, { gridStart, start, academics, events, sups = [] }) {
+function renderCalMonth(el, { gridStart, start, academics, events, sups = [], periodsByDay = {} }) {
   const days = {};
   const dayOf = k => (days[k] || (days[k] = { ac: [], dl: [], ev: [], holiday: false }));
   academics.forEach(ac => {
@@ -2602,8 +2612,20 @@ function renderCalMonth(el, { gridStart, start, academics, events, sups = [] }) 
   // 🩺 임장 — 일간과 같은 규칙: 빠진(vacated/absent) 것은 빼고, 휴업일엔 시간표째 안 보이므로 뺀다.
   // 이름 뒤에 정/부 감독, 예외 사유("/출장" 같은 것 — 그 시간엔 임장을 안 한다)를 괄호로 붙인다(PC와 같다).
   // 시각 대신 교시를 쓴다 — 시각을 알려면 학년별 일과를 4주치 더 받아야 해서다.
+  // 그날 일과에 없는 교시(단축·재배열로 빠진 교시)의 임장도 일간처럼 뺀다.
+  // 그날 일과가 아예 없으면 일간은 시각을 못 찾아 그리지 않으므로 여기서도 뺀다.
+  const supInDay = t => {
+    const byGrade = periodsByDay[t.target_date];
+    if (!byGrade) return false;
+    const p = Number(t.period_num);
+    const g = parseInt(t.grade) > 0 ? String(t.grade) : null;
+    // 학년이 있으면 그 학년(없으면 'all') 일과로 따진다. 학년이 없는 임장이나 둘 다 없으면 어느 학년이든 그 교시가 있으면 된다
+    const set = g ? (byGrade[g] || byGrade['all']) : null;
+    return set ? set.has(p) : Object.values(byGrade).some(x => x.has(p));
+  };
   if (_mvFilterOn.supervision) sups.forEach(t => {
     if (t.status === 'vacated' || t.status === 'absent') return;
+    if (!supInDay(t)) return;
     const d = dayOf(t.target_date);
     if (d.holiday) return;
     const reason = t.supervision_reason ? ` (${t.supervision_reason})` : '';
