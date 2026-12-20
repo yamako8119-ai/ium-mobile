@@ -2574,19 +2574,21 @@ async function loadCalMonth() {
       .gte('target_date', start).lte('target_date', to).like('subject_name', 'supervision%')
       .order('target_date').order('period_num'),
     // 그날 일과에 있는 교시인가 — 일간은 단축 수업 등으로 빠진 교시의 임장을 숨기므로 월간도 같이 거른다.
-    // 학교 전체 4주치지만 하루 학년×교시 수십 행이라 1000행 상한 안이다(넘으면 아래에서 알린다).
-    sb.from('daily_schedules').select('target_date,period_num,target_grade')
-      .eq('school_id', schoolId).gte('target_date', start).lte('target_date', to).gt('period_num', 0),
+    // 학교 전체 자료라 한 주씩 나눠 받는다. 한 응답 1000행을 넘으면 오류 없이 아무 행이나 잘려
+    // 그날 임장이 사라지는데(공강교사 확인에서 겪은 함정), 한 주면 하루 학년×교시 수십 행 × 5일이라 넉넉하다.
+    ...[0, 7, 14, 21].map(off => sb.from('daily_schedules').select('target_date,period_num,target_grade')
+      .eq('school_id', schoolId).gte('target_date', fmt(addDays(winStart, off)))
+      .lte('target_date', off === 21 ? to : fmt(addDays(winStart, off + 6))).gt('period_num', 0)),
   ]);
   if (isStale('calendar', seq)) return;
   if (error) { console.error('[내 일정 월간] 조회 실패:', error); el.innerHTML = loadErrorHtml('loadCalendar()'); return; }
-  const [acRes, calRes, supRes, schRes] = results;
+  const [acRes, calRes, supRes, ...schWeeks] = results;
   // 한 응답 1000행 상한 — 넘으면 오류 없이 잘린다(교사 한 명 4주라 닿을 일은 없지만 조용히 빠지지 않게)
   if (results.some(r => (r.data || []).length >= 1000))
     console.error('[내 일정 월간] 응답이 1000행 상한에 닿아 일부가 빠졌을 수 있음');
   // 날짜 → 학년 → 그날 있는 교시. 학년 행이 없으면 'all' 행을 쓴다(일간 gradeSchedsMap과 같은 폴백)
   const periodsByDay = {};
-  cleanSchedRows(schRes.data).forEach(r => {
+  cleanSchedRows(schWeeks.flatMap(r => r.data || [])).forEach(r => {
     const byGrade = periodsByDay[r.target_date] || (periodsByDay[r.target_date] = {});
     (byGrade[String(r.target_grade)] || (byGrade[String(r.target_grade)] = new Set())).add(r.period_num);
   });
@@ -2611,7 +2613,7 @@ function renderCalMonth(el, { gridStart, start, academics, events, sups = [], pe
   });
   // 🩺 임장 — 일간과 같은 규칙: 빠진(vacated/absent) 것은 빼고, 휴업일엔 시간표째 안 보이므로 뺀다.
   // 이름 뒤에 정/부 감독, 예외 사유("/출장" 같은 것 — 그 시간엔 임장을 안 한다)를 괄호로 붙인다(PC와 같다).
-  // 시각 대신 교시를 쓴다 — 시각을 알려면 학년별 일과를 4주치 더 받아야 해서다.
+  // 시각 대신 교시를 쓴다(PC 월간 임장도 "3교시 …"로 교시를 앞에 둔다).
   // 그날 일과에 없는 교시(단축·재배열로 빠진 교시)의 임장도 일간처럼 뺀다.
   // 그날 일과가 아예 없으면 일간은 시각을 못 찾아 그리지 않으므로 여기서도 뺀다.
   const supInDay = t => {
