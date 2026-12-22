@@ -147,6 +147,12 @@
     .tg-deadline{ background: #fce8e6; border-left: 3px solid #c62828; }
     .tg-gita    { background: #f0fdf4; border-left: 3px solid #22c55e; color: #166534; }
     .tg-blk-title { font-size: 13px; font-weight: 700; color: #1a1a1a; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* 고교 타임 제목 — 자리가 모자라면 시각 → 과목명 순으로 줄고, 타임 이름·변경/보강 표시는 남는다 */
+    .tg-mv { display: flex; align-items: baseline; }
+    .tg-mv > * { flex-shrink: 0; }
+    .tg-mv > .tg-mv-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .tg-mv > .tg-mv-time { margin-left: 4px; opacity: 0.75; }
+    .tg-mv > .tg-blk-time { flex: 0 1000 auto; min-width: 0; overflow: hidden; margin-left: 5px; }
     .tg-blk-sub   { font-size: 11px; color: #888; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* 📗 [진도표] messenger.html의 .tdp-ev-progress와 같은 색(#0f766e) — 세 화면이 같은 색으로 진도임을 알려준다. */
     .tg-blk-progress { font-size: 11px; font-weight: 600; color: #0f766e; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1694,7 +1700,9 @@ function buildStudentCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, show
                display.find(i => i.status === 'changed') ||
                [...display].sort((a, b) => (a.internal_id || 0) - (b.internal_id || 0))[0];
 
-  const subName = pick.subject_name.replace(/^(supervision_|fixed_)/, '').slice(0, showTeacher ? 5 : 6);
+  // 고교 일반 수업은 서버가 실어 준 약어. 타임(이동수업)은 분반이 여럿이라 타임 이름 그대로
+  const subName = (!pick.subject_name.startsWith('fixed_') && pick.subject_short)
+    || pick.subject_name.replace(/^(supervision_|fixed_)/, '').slice(0, showTeacher ? 5 : 6);
   const cellCls = pick.status === 'reinforcement' ? 'st-cell-reinf'
                 : pick.status === 'changed'        ? 'st-cell-changed'
                 : 'st-cell-normal';
@@ -2355,6 +2363,7 @@ async function loadCalendar() {
         type: 'class', status: t.status, isSup, isFixed,
         is_personal: !!t.is_personal, short_label: t.short_label || '',
         title: t.subject_name.replace(/^(supervision_|fixed_)/, ''), period_num: t.period_num,
+        moving_subject: t.moving_subject || '',   // 고교 타임에서 내가 가르치는 과목명
         display_order: displayOrderNum,
         grade: t.grade, class_num: t.class_num, fixedCount: cnt,
         start: times.start.slice(0,5), end: times.end.slice(0,5),
@@ -2938,6 +2947,7 @@ function renderCalendarGrid(el, { academics, events, otherEvents = [], allDayEvs
 
     let titleStr = escHtml(ev.title);
     let sub = '';
+    let isMoving = false;
     // 🏫 [공용교실 예약 배지] check_circle 아이콘 — messenger.html/WeeklyPopup.html과 동일한
     // 글리프·크기(1em)로 맞춘다. roomOnly(케이스2)는 아이콘+교실명 자체가 제목이고,
     // 그 외 타입에 _reservedRoom이 붙었으면(케이스1/초록 병합) 기존 제목 뒤에 배지로 덧붙인다.
@@ -2946,7 +2956,11 @@ function renderCalendarGrid(el, { academics, events, otherEvents = [], allDayEvs
       titleStr = roomBadge(ev.title);
     } else if (ev.type === 'class') {
       const gradeStr = (ev.isFixed || !ev.grade || !ev.class_num) ? '' : ` ${ev.grade}-${ev.class_num}`;
-      titleStr = (ev.display_order ? `${ev.display_order}교시 ` : '') + escHtml(ev.title) + gradeStr;
+      const mt = CalendarCommon.movingTitle(ev.title, { is_fixed: ev.isFixed, moving_subject: ev.moving_subject });
+      titleStr = (ev.display_order ? `${ev.display_order}교시 ` : '') + escHtml(mt.name) + gradeStr;
+      // 고교 타임 — "과목명 (3G)". 좁으면 과목명만 줄고 타임 이름은 남는다(tg-mv)
+      if (mt.time) titleStr = `<span class="tg-mv-name">${titleStr}</span><span class="tg-mv-time">(${escHtml(mt.time)})</span>`;
+      isMoving = !!mt.time;
       // 🩺 [슬래시 사유] "행사명 (출장)" — PC 캘린더(messenger/WeeklyPopup)와 같은 형식.
       if (ev.supervisionReason) titleStr += ` (${escHtml(ev.supervisionReason)})`;
       if (ev._reservedRoom) titleStr += ' ' + roomBadge(ev._reservedRoom);
@@ -2971,7 +2985,7 @@ function renderCalendarGrid(el, { academics, events, otherEvents = [], allDayEvs
       ? `<div class="tg-blk-progress">${escHtml(progText)}</div>`
       : (bH >= 28 ? `<div class="tg-blk-sub">${ev.start}–${ev.end}</div>` : '');
     block.innerHTML =
-      `<div class="tg-blk-title" style="font-size:${bH<24?'12px':'13px'};">${titleStr}${sub}${timeInline}</div>` +
+      `<div class="tg-blk-title${isMoving ? ' tg-mv' : ''}" style="font-size:${bH<24?'12px':'13px'};">${titleStr}${sub}${timeInline}</div>` +
       subLineHtml;
     col.appendChild(block);
   });
@@ -3800,9 +3814,9 @@ function buildMobileCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, teach
                 : iR ? `<span class="tt-bdg tt-bdg-reinf">보</span>`
                 : iC ? `<span class="tt-bdg tt-bdg-chg">변</span>` : '';
       let rs = item.subject_name.replace(/^supervision_/, '').replace(/^fixed_/, '');
-      const ds = rs.length > 5 ? rs.slice(0, 4) + '..' : rs;
+      const ds = item.subject_short || (rs.length > 5 ? rs.slice(0, 4) + '..' : rs);
       const isFixed = item.subject_name.startsWith('fixed_');
-      const st = isFixed ? '' : (item.grade > 0 ? `${item.grade}-${item.class_num}` : '');
+      const st = isFixed ? (item.moving_subject ? movingSubLine(item) : '') : (item.grade > 0 ? `${item.grade}-${item.class_num}` : '');
       return `<div class="tt-bb"><div class="tt-bt">${escHtml(ds)}${bdg}</div>${st ? `<div class="tt-bs">${escHtml(st)}</div>` : ''}</div>`;
     }).join('');
     return `<td class="tt-mc tt-c-conflict">${blocksHtml}</td>`;
@@ -3829,12 +3843,14 @@ function buildMobileCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, teach
   else if (isChg)   badge = `<span class="tt-bdg tt-bdg-chg">변</span>`;
 
   const rawSub  = main.subject_name.replace(/^supervision_/, '').replace(/^fixed_/, '');
-  const dispSub = rawSub.length > 5 ? rawSub.slice(0, 4) + '..' : rawSub;
+  // 고교는 서버가 실어 준 약어 — 타임(이동수업) 칸은 그 선생님의 과목 약어 + 아랫줄 "타임·장소"(PC 시간표 조회와 같음)
+  const dispSub = main.subject_short || (rawSub.length > 5 ? rawSub.slice(0, 4) + '..' : rawSub);
+  const hsMoving = !!main.moving_subject;
 
   const isFixed = main.subject_name.startsWith('fixed_');
-  const subText = isFixed ? '' : (main.is_personal ? (main.short_label || '') : (main.grade > 0 ? `${main.grade}-${main.class_num}` : ''));
+  const subText = isFixed ? (hsMoving ? movingSubLine(main) : '') : (main.is_personal ? (main.short_label || '') : (main.grade > 0 ? `${main.grade}-${main.class_num}` : ''));
   // 🚶 이동수업 장소(고교 분반 교실)는 교과교실제·교실 표시 체크와 상관없이 늘. 일반 수업 교실은 예전처럼 둘 다 켜졌을 때만.
-  const roomText = main.room_name && !isSup && !isReinf && (isFixed || isShowClassroom()) ? main.room_name : '';
+  const roomText = main.room_name && !hsMoving && !isSup && !isReinf && (isFixed || isShowClassroom()) ? main.room_name : '';
 
   return `<td class="${cellCls}"><div class="tt-bb">
     <div class="tt-bt">${escHtml(dispSub)}${badge}</div>

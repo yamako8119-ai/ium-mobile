@@ -429,7 +429,13 @@
     };
   }
 
-  const api = { resolveCell, isSupInst, supReason, isSupDuty, cloakSig, buildHiddenIds, computeTimeGroups };
+  // 🏫 고교 교사 시간표의 타임 칸 아랫줄 — "타임·장소"(3G·3-8). 첫 줄에 과목 약어가 들어갈 때만 쓴다
+  // (빌더 hsTimeSubLine과 같은 모양). 장소는 약어가 같은 다른 타임과 헷갈리지 않게 늘 같이 보인다.
+  function movingSubLine(inst) {
+    return [String(inst.subject_name || '').replace(/^fixed_/, ''), String(inst.room_name || '').trim()].filter(Boolean).join('·');
+  }
+
+  const api = { movingSubLine, resolveCell, isSupInst, supReason, isSupDuty, cloakSig, buildHiddenIds, computeTimeGroups };
   Object.keys(api).forEach(k => { root[k] = api[k]; });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

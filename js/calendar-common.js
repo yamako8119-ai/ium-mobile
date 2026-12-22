@@ -185,8 +185,17 @@
       + role + '</span>';
   }
 
+  // 고교 타임(이동수업) — 과목명을 제목으로, 타임 이름은 학급 자리에: { name: '미술 창작', time: '2E' }.
+  // 과목명이 없으면(중학교 이동수업·창체 등) 제목 그대로, time은 ''. 진도표를 찾을 때는 이걸 쓰지 말 것 — 열쇠는 원래 제목이다.
+  function movingTitle(title, extra) {
+    const t = String(title == null ? '' : title).replace(/^fixed_/, '');
+    const s = extra && extra.is_fixed && extra.moving_subject;
+    return s ? { name: String(s), time: t } : { name: t, time: '' };
+  }
+
   const api = {
     escapeHtml: escapeHtml,
+    movingTitle: movingTitle,
     splitSupervisionRole: splitSupervisionRole,
     supervisionRoleBadge: supervisionRoleBadge,
     isHolidayColor: isHolidayColor,
