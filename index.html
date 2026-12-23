@@ -72,6 +72,42 @@
     .st-cell-reinf     { background: #fee2e2; border: 1px solid #fca5a5 !important; }
     .st-cell-reinf     .st-sub { color: #991b1b; font-weight: 700; font-size: 11px; }
     .st-teacher-nm { display: block; font-size: 9px; font-weight: 500; margin-top: 2px; color: #515154; }
+    .st-cell-free      { background: #f8fafc; border: 1px dashed #cbd5e1 !important; }
+    .st-cell-free      .st-sub { color: #64748b; font-weight: 700; font-size: 11px; }
+    .st-cell-clash     { background: #ffedd5; border: 1px solid #fb923c !important; }
+    .st-cell-clash     .st-sub { color: #c2410c; font-weight: 700; font-size: 11px; }
+    /* 🎒 고교 학생 "내 시간표" */
+    .my-bar { display: none; align-items: center; gap: 10px; background: white; border-bottom: 1px solid #f0f0f0; padding: 10px 14px; }
+    .my-seg { flex: 1; display: flex; background: #f1f5f9; border-radius: 10px; padding: 3px; }
+    .my-seg button { flex: 1; border: none; background: none; border-radius: 8px; padding: 8px 0; font: inherit; font-size: 14px; font-weight: 600; color: #64748b; }
+    .my-seg button.active { background: white; color: #1a73e8; box-shadow: 0 1px 3px rgba(15,23,42,.15); }
+    .my-change { flex-shrink: 0; border: 1.5px solid #1a73e8; background: white; color: #1a73e8; border-radius: 10px; padding: 8px 11px; font: inherit; font-size: 13px; font-weight: 700; }
+    .my-left { display: block; width: calc(100% - 28px); margin: 10px 14px; border: none; background: #fff7ed; color: #c2410c; border-radius: 10px; padding: 11px 12px; font: inherit; font-size: 13px; font-weight: 700; text-align: left; }
+    .my-empty { padding: 56px 24px; text-align: center; color: #475569; font-size: 15px; font-weight: 600; line-height: 1.6; }
+    .my-primary { border: none; background: #1a73e8; color: white; border-radius: 12px; padding: 14px 22px; font: inherit; font-size: 15px; font-weight: 700; }
+    .my-empty .my-primary { margin-top: 18px; }
+    #my-picker { position: fixed; inset: 0; z-index: 380; background: #f5f6f8; display: none; flex-direction: column; }
+    #my-picker.open { display: flex; }
+    .mp-head { background: white; padding: 14px 16px; border-bottom: 1px solid #f0f0f0; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .mp-title { flex: 1; font-size: 17px; font-weight: 700; }
+    .mp-title small { display: block; font-size: 12px; font-weight: 500; color: #888; margin-top: 2px; }
+    .mp-x { border: none; background: none; color: #555; display: flex; padding: 4px; }
+    .mp-body { flex: 1; overflow-y: auto; padding: 12px 14px; }
+    .mp-time { background: white; border-radius: 14px; margin-bottom: 10px; overflow: hidden; border: 1.5px solid transparent; }
+    .mp-time.open { border-color: #1a73e8; }
+    .mp-time-head { width: 100%; border: none; background: none; font: inherit; text-align: left; display: flex; align-items: center; gap: 10px; padding: 14px; }
+    .mp-name { font-size: 15px; font-weight: 800; color: #1a1a1a; min-width: 34px; }
+    .mp-when { font-size: 12px; color: #94a3b8; flex-shrink: 0; }
+    .mp-got { flex: 1; min-width: 0; text-align: right; font-size: 14px; font-weight: 700; color: #1a73e8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mp-got.none { color: #c2410c; }
+    .mp-item { width: 100%; border: none; border-top: 1px solid #f1f5f9; background: none; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 52px; }
+    .mp-item .material-symbols-outlined { font-size: 22px; color: #cbd5e1; }
+    .mp-item.on { background: #eff6ff; }
+    .mp-item.on .material-symbols-outlined { color: #1a73e8; }
+    .mp-item b { display: block; font-size: 15px; font-weight: 600; color: #1a1a1a; }
+    .mp-item small { font-size: 12px; color: #64748b; }
+    .mp-foot { background: white; border-top: 1px solid #f0f0f0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); flex-shrink: 0; }
+    .mp-foot .my-primary { width: 100%; }
     .st-cell-event-sep { background: #f3e8ff; border: 1px solid #d8b4fe !important; }
     .st-cell-event-sep .st-sub { color: #7e22ce; font-weight: 700; font-size: 11px; }
     .st-cell-event     { background: #dcfce7; border: 1px solid #86efac !important; }
@@ -567,6 +603,14 @@
           <option value="">반 선택</option>
         </select>
       </div>
+      <!-- 고교 이동수업 자료가 있는 학년만 보인다(updateMyBar) -->
+      <div class="my-bar" id="my-bar">
+        <div class="my-seg">
+          <button id="my-seg-class" onclick="setMyView('class')">우리 반</button>
+          <button id="my-seg-mine" onclick="setMyView('mine')">내 시간표</button>
+        </div>
+        <button class="my-change" id="my-change" onclick="openMyPicker()">내 수업 바꾸기</button>
+      </div>
       <div class="week-nav" style="position:sticky;top:0;z-index:9;">
         <button class="nav-btn" onclick="moveStudentWeek(-1)"><span class="material-symbols-outlined">chevron_left</span></button>
         <span class="week-label" id="student-week-label"></span>
@@ -605,6 +649,16 @@
       <span class="nav-label">일과시간표</span>
     </button>
   </nav>
+</div>
+
+<!-- 🎒 내 이동수업 고르기 (고교 학생) -->
+<div id="my-picker">
+  <div class="mp-head">
+    <div class="mp-title" id="mp-title"></div>
+    <button class="mp-x" onclick="closeMyPicker()" aria-label="닫기"><span class="material-symbols-outlined">close</span></button>
+  </div>
+  <div class="mp-body" id="mp-body"></div>
+  <div class="mp-foot"><button class="my-primary" id="mp-done" onclick="closeMyPicker()"></button></div>
 </div>
 
 <!-- ════════════════ 앱 화면 ════════════════ -->
@@ -838,6 +892,7 @@
 <script src="js/timetable-cell.js"></script>
 <script src="js/calendar-common.js"></script>
 <script src="js/hangul-search.js"></script>
+<script src="js/my-sections.js"></script>
 <script>
 // 🚨 [오프라인 안전망] 설치형 PWA라 index.html은 캐시에서 오는데 위 파일만 못 받는 상황이
 // 생길 수 있다(로딩 도중 네트워크가 끊긴 경우 등). 그때 HangulSearch가 없으면 학교·교사
@@ -1458,6 +1513,97 @@ async function loadStPeriods() {
   el.innerHTML = html;
 }
 
+// ── 🎒 내 시간표 (고교 학생) ──
+// 학생이 타임마다 자기 분반을 고르면 우리 반 시간표의 타임 칸을 내 수업·공강으로 바꾼다(js/my-sections.js).
+// 고른 것은 이 휴대폰에만 둔다 — 학교·학년·반·학기마다 따로라 새 학기·새 학년이면 다시 고르게 된다.
+const MY_KEY = 'eeum_student_picks';
+let myData = null;       // 지금 보는 주·학년의 { grade, lists, days } — 자료가 없는 학교·학년이면 null
+let myOpenTime = null;   // 고르기 창에서 펼친 타임
+let myPickList = null;   // 고르기 창을 열 때의 학기 목록 — 창이 열린 사이 늦게 온 응답이 myData를 바꾸거나 비워도 그대로 고르게
+const myView = () => (localStorage.getItem('eeum_student_view') === 'mine' ? 'mine' : 'class');
+const myId = term => [studentSchool && studentSchool.id, studentState.grade, studentState.classNum, term].join('|');
+function myAll() {
+  try { return JSON.parse(localStorage.getItem(MY_KEY)) || {}; }
+  catch (e) { console.error('[내 시간표] 고른 수업 읽기 실패:', e); return {}; }
+}
+const myPicks = term => myAll()[myId(term)] || {};
+// 지금 보는 주의 학기 목록. 수업이 없는 주면 가진 것 중 마지막 학기
+function myList() {
+  if (!myData) return null;
+  const day = myData.days[0];
+  return (day && myData.lists.find(l => l.term === day.term)) || myData.lists[myData.lists.length - 1] || null;
+}
+const myTimes = () => MySections.timesOf(myList(), studentState.classNum);
+const myTermLabel = term => String(term).replace('-', '학년도 ');
+function updateMyBar() {
+  const on = !!myData && myTimes().length > 0, mine = myView() === 'mine';
+  document.getElementById('my-bar').style.display = on ? 'flex' : 'none';
+  if (!on) return false;
+  document.getElementById('my-seg-class').classList.toggle('active', !mine);
+  document.getElementById('my-seg-mine').classList.toggle('active', mine);
+  const some = MySections.leftOf(myTimes(), myPicks(myList().term)).length < myTimes().length;
+  document.getElementById('my-change').style.display = mine && some ? 'block' : 'none';
+  return true;
+}
+function setMyView(v) {
+  localStorage.setItem('eeum_student_view', v);
+  loadStudentTimetable();
+}
+const myPickTimes = () => MySections.timesOf(myPickList, studentState.classNum);
+function openMyPicker() {
+  myPickList = myList();
+  if (!myPickList) return;
+  const left = MySections.leftOf(myPickTimes(), myPicks(myPickList.term));
+  myOpenTime = left.length ? left[0].name : null;
+  document.getElementById('my-picker').classList.add('open');
+  document.getElementById('mp-body').scrollTop = 0;
+  renderMyPicker();
+}
+function closeMyPicker() {
+  document.getElementById('my-picker').classList.remove('open');
+  loadStudentTimetable();
+}
+function renderMyPicker() {
+  const list = myPickList, times = myPickTimes(), picks = myPicks(list.term), left = MySections.leftOf(times, picks).length;
+  const dup = MySections.twice(times, picks);
+  document.getElementById('mp-title').innerHTML = `내 이동수업 고르기<small>${escHtml(`${studentState.grade}학년 ${studentState.classNum}반 · ${myTermLabel(list.term)}`)}</small>`;
+  document.getElementById('mp-done').textContent = left ? `완료 (${times.length - left}/${times.length})` : '완료';
+  document.getElementById('mp-body').innerHTML = times.map((t, ti) => {
+    const got = MySections.pickedOf(t, picks), open = t.name === myOpenTime;
+    return `<div class="mp-time ${open ? 'open' : ''}">
+      <button class="mp-time-head" aria-expanded="${open}" onclick="toggleMyTime(${ti})">
+        <span class="mp-name">${escHtml(t.name)}</span><span class="mp-when">${escHtml(MySections.slotLabel(t.slots))}</span>
+        <span class="mp-got ${got.length && !got.some(i => dup.includes(i.subject)) ? '' : 'none'}">${got.length ? escHtml(got.map(i => i.subject + (dup.includes(i.subject) ? ' (중복)' : '')).join(', ')) : '고르기'}</span>
+      </button>
+      ${open ? t.items.map((i, n) => {
+        const on = got.includes(i);
+        return `<button class="mp-item ${on ? 'on' : ''}" aria-pressed="${on}" onclick="pickMySection(${ti}, ${n})">
+          <span class="material-symbols-outlined">${on ? 'check_circle' : 'radio_button_unchecked'}</span>
+          <span><b>${escHtml(i.subject)}</b><small>${escHtml(MySections.itemNote(t, i))}</small></span></button>`;
+      }).join('') : ''}
+    </div>`;
+  }).join('');
+}
+function toggleMyTime(ti) {
+  const name = myPickTimes()[ti].name;
+  myOpenTime = myOpenTime === name ? null : name;
+  renderMyPicker();
+}
+function pickMySection(ti, n) {
+  const term = myPickList.term, times = myPickTimes(), t = times[ti];
+  const picks = MySections.toggle(times, myPicks(term), t.name, t.items[n].key), all = myAll();
+  all[myId(term)] = picks;
+  localStorage.setItem(MY_KEY, JSON.stringify(all));
+  // 다 고른 타임이면 아직 안 고른 다음 타임을 펼친다
+  if (MySections.pickedOf(t, picks).length && !MySections.canAdd(t, picks)) {
+    const left = MySections.leftOf(times, picks), next = left.find(x => times.indexOf(x) > ti) || left[0];
+    myOpenTime = next ? next.name : null;
+  }
+  renderMyPicker();
+  const card = document.querySelector('#mp-body .mp-time.open');
+  if (card) card.scrollIntoView({ block: 'nearest' });
+}
+
 async function loadStudentTimetable() {
   updateNavLimits();
   const el = document.getElementById('student-timetable-content');
@@ -1466,6 +1612,7 @@ async function loadStudentTimetable() {
   if (!studentSchool || !studentState.grade || !studentState.classNum) {
     el.innerHTML = '<div style="padding:48px 24px;text-align:center;color:#ccc;font-size:14px;">학년과 반을 선택하세요.</div>';
     document.getElementById('student-week-label').textContent = '';
+    myData = null; updateMyBar();
     return;
   }
 
@@ -1479,6 +1626,10 @@ async function loadStudentTimetable() {
 
   el.innerHTML = '<div style="padding:24px;text-align:center;color:#ccc;">불러오는 중...</div>';
 
+  // 이동수업 분반 자료는 따로 받는다 — 없는 학교가 대부분이고, 못 받아도 우리 반 시간표는 보여야 한다
+  const mineReq = Promise.resolve(sb.rpc('student_sections', {
+    p_school_id: String(studentSchool.id), p_grade: Number(studentState.grade), p_from: dates[0], p_to: dates[dates.length - 1],
+  })).catch(e => ({ data: null, error: e }));
   const { results, error } = await fetchAll([
     // 🔒 [2026-11-16] 한 학급·한 주·공개 칸만 돌려주는 함수 — 교사 이름·결강자·임장 행은 안 온다.
     sb.rpc('student_timetable', {
@@ -1491,11 +1642,20 @@ async function loadStudentTimetable() {
     sb.from('academic_calendar').select('event_date,content,color')
       .eq('school_id', studentSchool.id).in('event_date', dates),
   ]);
+  const mineRes = await mineReq;
   if (isStale('stTimetable', seq)) return;
+  const got = mineRes.data;
+  myData = window.MySections && got && Array.isArray(got.lists) && got.lists.length ? { grade: Number(studentState.grade), lists: got.lists, days: got.days || [] } : null;
+  const mineOn = updateMyBar();
+  if (mineRes.error) {
+    console.error('[내 시간표] 이동수업 자료 조회 실패:', mineRes.error);
+    // 내 시간표를 보던 학생에게 우리 반 시간표를 말없이 보이지 않는다
+    if (myView() === 'mine' && Object.keys(myAll()).some(k => k.startsWith(myId('')))) { el.innerHTML = loadErrorHtml('loadStudentTimetable()'); return; }
+  }
   if (error) { console.error('[학생 시간표] 조회 실패:', error); el.innerHTML = loadErrorHtml('loadStudentTimetable()'); return; }
   const [ttRes, schRes, acRes] = results;
 
-  const allInst   = normalizeInstances(ttRes.data || []);
+  let allInst     = normalizeInstances(ttRes.data || []);
   const allScheds = cleanSchedRows(schRes.data);
 
   const holidayMap = {};
@@ -1505,6 +1665,19 @@ async function loadStudentTimetable() {
 
   // 가려진 normal(이사 간 수업의 원본 행) 억제용 — PC와 동일한 2단 판정
   const hiddenIds = buildHiddenIds(allInst);
+
+  let myNotice = '';
+  if (mineOn && myView() === 'mine') {
+    const term = myList().term, left = MySections.leftOf(myTimes(), myPicks(term)).length;
+    if (left === myTimes().length) {
+      el.innerHTML = `<div class="my-empty">${escHtml(myTermLabel(term))}에 듣는<br>이동수업을 골라 주세요.<br><button class="my-primary" onclick="openMyPicker()">내 수업 고르기</button></div>`;
+      return;
+    }
+    const dup = MySections.twice(myTimes(), myPicks(term));
+    if (dup.length) myNotice = `<button class="my-left" onclick="openMyPicker()">겹쳐 고른 과목이 있어요: ${escHtml(dup.join(', '))} ›</button>`;
+    else if (left) myNotice = `<button class="my-left" onclick="openMyPicker()">아직 고르지 않은 타임이 ${left}개 있어요 ›</button>`;
+    allInst = MySections.weekRows(allInst, hiddenIds, myData, studentState.classNum, myPicks);
+  }
 
   const maxRows = allScheds.length > 0 ? Math.max(...allScheds.map(s => parseInt(s.display_order)||0)) : 0;
   const maxInstPeriod = allInst.length > 0
@@ -1569,7 +1742,7 @@ async function loadStudentTimetable() {
     html += `</tr>`;
   }
   html += `</tbody></table>`;
-  el.innerHTML = html;
+  el.innerHTML = myNotice + html;
 }
 
 function injectTodayClass(tdHtml, cls) {
@@ -1699,6 +1872,16 @@ function buildStudentCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, show
   const pick = display.find(i => i.status === 'reinforcement') ||
                display.find(i => i.status === 'changed') ||
                [...display].sort((a, b) => (a.internal_id || 0) - (b.internal_id || 0))[0];
+
+  // 🎒 내 시간표 — 고른 분반의 칸. 둘째 줄은 늘 "타임·장소"(이동수업이라 어디로 갈지가 먼저다)
+  const clash = display.find(i => i.my && i.my.kind === 'clash');
+  if (clash || pick.my) {
+    const my = (clash || pick).my, k = my.kind;
+    const cls = k === 'free' ? 'st-cell-free' : k === 'clash' ? 'st-cell-clash'
+              : pick.status === 'reinforcement' ? 'st-cell-reinf' : pick.status === 'changed' ? 'st-cell-changed' : 'st-cell-normal';
+    return `<td class="tt-mc ${cls}"><span class="st-sub">${k === 'clash' ? '겹침' : escHtml(pick.subject_short)}</span>`
+      + `<span class="st-teacher-nm">${escHtml(k === 'clash' ? my.time : [my.time, my.place].filter(Boolean).join('·'))}</span></td>`;
+  }
 
   // 고교 일반 수업은 서버가 실어 준 약어. 타임(이동수업)은 분반이 여럿이라 타임 이름 그대로
   const subName = (!pick.subject_name.startsWith('fixed_') && pick.subject_short)
@@ -2335,14 +2518,17 @@ async function loadCalendar() {
         if (schedEntry && schedEntry.event_title && schedEntry.event_title.trim() !== '') return;
       }
       // 학년별 시간 우선, 없으면 'all' → 전체 폴백
-      const gradeStr = String(t.grade || '');
+      // 공강 지도는 학급 없는 행이라 타임 이름의 학년("2C" → 2)으로 시각·교시를 찾는다(PC와 같다)
+      const gap = gapAsClass(t);
+      const isGap = gap !== t;
+      const gradeStr = String((isGap ? parseInt(t.supervision_reason) : t.grade) || '');
       const times = (gradeTimeMap[gradeStr] && gradeTimeMap[gradeStr][t.period_num])
         || (gradeTimeMap['all'] && gradeTimeMap['all'][t.period_num])
         || periodTimeMap[t.period_num];
       if (!times || !times.start || !times.end) return;
       const [sH, sM] = times.start.split(':').map(Number);
       const [eH, eM] = times.end.split(':').map(Number);
-      const isSup = t.subject_name.startsWith('supervision_');
+      const isSup = !isGap && t.subject_name.startsWith('supervision_');
       const isFixed = t.subject_name.startsWith('fixed_');
       // fixed_ 과목은 교시당 첫 번째 하나만 추가
       if (isFixed) {
@@ -2356,13 +2542,13 @@ async function loadCalendar() {
         parseInt(s.period_num) === parseInt(t.period_num) &&
         parseInt(s.display_order) > 0 &&
         (!s.event_title || s.event_title.trim() === '') &&
-        (s.target_grade === 'all' || String(s.target_grade) === String(t.grade || ''))
+        (s.target_grade === 'all' || String(s.target_grade) === gradeStr)
       );
       const displayOrderNum = _dispSched ? parseInt(_dispSched.display_order) : parseInt(t.period_num);
       events.push({
-        type: 'class', status: t.status, isSup, isFixed,
+        type: 'class', status: gap.status, isSup, isFixed: isFixed || isGap,
         is_personal: !!t.is_personal, short_label: t.short_label || '',
-        title: t.subject_name.replace(/^(supervision_|fixed_)/, ''), period_num: t.period_num,
+        title: gap.subject_name.replace(/^(supervision_|fixed_)/, ''), period_num: t.period_num,
         moving_subject: t.moving_subject || '',   // 고교 타임에서 내가 가르치는 과목명
         display_order: displayOrderNum,
         grade: t.grade, class_num: t.class_num, fixedCount: cnt,
@@ -2371,7 +2557,7 @@ async function loadCalendar() {
         supervisionRole: t.supervision_role || '',  // 🩺 [정/부 감독] "(정)"/"(부)" — 없으면 빈 문자열
         // 🩺 [슬래시 사유] 임장 매트릭스의 "/출장" 같은 예외 사유. 이게 있으면 임장 지도를
         // 하는 게 아니므로 "임장" 태그를 떼고 제목 뒤에 괄호로 붙인다(PC 캘린더와 같은 규칙).
-        supervisionReason: t.supervision_reason || '',
+        supervisionReason: gap.supervision_reason || '',
         // 📗 [진도표] 서버(lib/progress-map.js)가 이미 계산해 둔 값 — messenger.html의 오늘
         // 일정 패널과 같은 계산 결과다. 모바일에서 다시 계산하지 않는다.
         progress: progressMap[String(t.internal_id)] || ''
@@ -2578,7 +2764,7 @@ async function loadCalMonth() {
       .gte('date', start).lte('date', to).in('type', ['event', 'routine', 'personal', 'deadline'])
       .order('date').order('start_time', { nullsFirst: true }),
     // 🩺 임장은 일정(my_calendar)이 아니라 시간표 사본(daily_timetable)에 'supervision_' 과목으로 온다 — 일간 보기와 같은 출처
-    sb.from('daily_timetable').select('target_date,subject_name,period_num,grade,status,supervision_role,supervision_reason')
+    sb.from('daily_timetable').select('target_date,subject_name,period_num,grade,status,supervision_role,supervision_reason,moving_subject')
       .eq('school_id', schoolId).eq('teacher_id', teacherId)
       .gte('target_date', start).lte('target_date', to).like('subject_name', 'supervision%')
       .order('target_date').order('period_num'),
@@ -2635,6 +2821,7 @@ function renderCalMonth(el, { gridStart, start, academics, events, sups = [], pe
     return set ? set.has(p) : Object.values(byGrade).some(x => x.has(p));
   };
   if (_mvFilterOn.supervision) sups.forEach(t => {
+    if (t.moving_subject) return;   // 공강 지도 — 수업처럼 월간에는 안 보인다(PC 월간과 같다)
     if (t.status === 'vacated' || t.status === 'absent') return;
     if (!supInDay(t)) return;
     const d = dayOf(t.target_date);
@@ -3756,6 +3943,14 @@ async function loadTimetable() {
   el.innerHTML = html;
 }
 
+// 🏫 고교 공강 지도 — 임장 꼴로 오지만 타임 수업처럼 그린다("공강" / "2C·2-8", 2026-12-23 사용자).
+// PC 서버(supabase-sync.js attachHsNames)가 공강에만 moving_subject('공강')를 싣고 타임 이름을 사유 칸에 넣는다.
+// 바쁨 판정(resolveCell·공강교사 확인)은 원래 행으로 하고, 그릴 때만 바꾼다.
+function gapAsClass(i) {
+  if (!i.moving_subject || !String(i.subject_name).startsWith('supervision_')) return i;
+  return { ...i, status: 'normal', subject_name: 'fixed_' + (i.supervision_reason || ''), supervision_reason: null };
+}
+
 function buildMobileCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, teacherId) {
   const dayScheds = allScheds.filter(s => s.target_date === dateStr);
 
@@ -3803,7 +3998,7 @@ function buildMobileCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, teach
 
   if (dedupedReg.length > 1) {
     // 충돌: 모든 블록 표시 + 붉은 테두리
-    const conflictOrdered = [...supItems, ...dedupedReg];
+    const conflictOrdered = [...supItems.map(gapAsClass), ...dedupedReg];
     const blocksHtml = conflictOrdered.map(item => {
       const iS = isSupInst(item);
       const iR = item.status === 'reinforcement';
@@ -3823,7 +4018,7 @@ function buildMobileCell(dateStr, rowOrder, allInst, allScheds, hiddenIds, teach
   }
 
   // 단일 블록 렌더링
-  const main = r.ordered[0];
+  const main = gapAsClass(r.ordered[0]);
 
   const isSup   = isSupInst(main);
   const isReinf = main.status === 'reinforcement';
