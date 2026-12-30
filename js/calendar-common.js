@@ -198,6 +198,7 @@
     movingTitle: movingTitle,
     splitSupervisionRole: splitSupervisionRole,
     supervisionRoleBadge: supervisionRoleBadge,
+    HOLIDAY_COLORS: HOLIDAY_COLORS,
     isHolidayColor: isHolidayColor,
     HOLIDAY_COLORS: HOLIDAY_COLORS,
     toMins: toMins,
